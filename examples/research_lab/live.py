@@ -80,6 +80,46 @@ def validate_sql(step, statement):
             and not root.onConflictClause,
             "Insert exactly the requested group identifiers in order: " + str(expected),
         )
+    if step.key == "twenty":
+        query = root.selectStmt
+        sources = query.fromClause if query else None
+        check(
+            sources
+            and len(sources) == 1
+            and isinstance(sources[0], ast.RangeFunction)
+            and len(sources[0].functions) == 1
+            and sources[0].alias,
+            "Use generate_series only as a table source in FROM with an alias for the integer column.",
+        )
+        func = sources[0].functions[0][0]
+        check(
+            isinstance(func, ast.FuncCall)
+            and func.funcname[-1].sval == "generate_series"
+            and [getattr(getattr(a, "val", None), "ival", None) for a in func.args or ()] == [11, 30]
+            and not (
+                query.whereClause
+                or query.withClause
+                or query.limitCount
+                or query.larg
+                or root.onConflictClause
+            ),
+            "Generate exactly the integers from 11 through 30 once.",
+        )
+        items = [t.val for t in query.targetList or ()]
+        check(
+            [c.name for c in root.cols or ()] == ["id", "group_id", "pre_test", "post_test"]
+            and len(items) == 4
+            and isinstance(items[0], ast.ColumnRef)
+            and getattr(getattr(items[1], "val", None), "sval", None) == "C"
+            and all(
+                isinstance(expr, ast.A_Expr)
+                and expr.name[0].sval == "+"
+                and expr.lexpr == items[0]
+                and getattr(getattr(expr.rexpr, "val", None), "ival", None) == offset
+                for expr, offset in zip(items[2:], (30, 40))
+            ),
+            "In order, insert the series column, literal C, that column plus 30 and that column plus 40.",
+        )
     if step.kind == "UpdateStmt":
         w = root.whereClause
         check(
@@ -130,6 +170,8 @@ def request_spec(step, db):
         hint += " Use COUNT for sample size and AVG applied to the subtraction of the two score columns. Group by group_id. Return plain columns, no JSON functions."
     if step.key == "group_c":
         hint = "Add exactly ONE new row using a single VALUES tuple. The existing rows must not be inserted again."
+    if step.key == "twenty":
+        hint = "Use an INSERT with explicit column names and a SELECT. Put generate_series only in the FROM clause as a table function with alias s and column i. In the SELECT list use i directly and in the arithmetic."
     if step.key == "gap":
         hint += (
             " Subtract two parenthesized scalar subqueries. Do not use joins, CTEs or JSON functions."

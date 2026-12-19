@@ -192,3 +192,18 @@ def test_group_c_cannot_duplicate_previous_groups():
         STEPS["group_c"], DB, {"statement": "INSERT INTO cohorts(group_id) VALUES ('C')"}
     )
     assert tool == "transaction" and params["commit"]
+
+
+def test_series_source_and_limits_before_call():
+    insert = "INSERT INTO results(id,group_id,pre_test,post_test) SELECT "
+    ok = "i, 'C', i + 30, i + 40 FROM generate_series(11, 30) AS s(i)"
+    for bad in (
+        "generate_series(11, 30) AS i, 'C', i + 30, i + 40",
+        ok.replace("11, 30", "1, 30"),
+        ok.replace("'C'", "'A'"),
+        ok.replace("+ 40", "+ 42"),
+    ):
+        with pytest.raises(ValueError):
+            to_call(STEPS["twenty"], DB, {"statement": insert + bad})
+    tool, args = to_call(STEPS["twenty"], DB, {"statement": insert + ok})
+    assert tool == "transaction" and args["statements"] == [insert + ok]
