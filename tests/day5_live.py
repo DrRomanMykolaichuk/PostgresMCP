@@ -167,7 +167,7 @@ async def audience_questions(client, http):
             [("A", 5), ("B", 5), ("C", 20)],
         ),
         (
-            "Use the query tool once. The database is research_lab. From results, show group_id and the average of post_test minus pre_test. Use AVG on the difference. Group by group_id and order by group_id. Report the three rows and stop.",
+            "Use the query tool once. The database is research_lab. The table name is results. The columns in results are id, group_id, pre_test and post_test. Show group_id and the average of post_test minus pre_test from the results table. Group by group_id and order by group_id. Report the three rows and stop.",
             "results",
             [("A", Decimal("22")), ("B", Decimal("7.8")), ("C", Decimal("10"))],
         ),
