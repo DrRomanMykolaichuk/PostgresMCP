@@ -1,0 +1,10 @@
+# Python 3.12. The bundled server and client utilities run without Docker.
+postgresql-binaries==17.11.0
+mcp==1.29.0
+psycopg[binary]==3.3.10
+pglast==8.9
+httpx==0.28.1
+pydantic==2.14.4
+python-dotenv==1.2.4
+uvicorn==0.58.0
+pydantic-settings==2.12.0
