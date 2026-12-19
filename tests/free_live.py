@@ -11,6 +11,19 @@ from tests.free_prompts import PROMPTS
 
 
 def check_result(cfg, key, tool, args, data):
+    if key.startswith("uk_"):
+        if key == "uk_schema":
+            assert any("FOREIGN KEY" in item[-1] for item in data["constraints"]["rows"])
+        elif key == "uk_count":
+            assert data["rows"] == [[30]]
+        else:
+            assert [(g, n, Decimal(str(v))) for g, n, v in data["rows"]] == [
+                ("A", 5, Decimal("22")),
+                ("B", 5, Decimal("7.8")),
+                ("C", 20, Decimal("10")),
+            ]
+        verify_database(cfg, SimpleNamespace(key="plan"), None, data)
+        return
     if key == "discover":
         assert {"name": DB, "exists": False} in data["databases"]
     elif key == "create":
@@ -75,6 +88,16 @@ async def run(cfg, port):
         requests.append((key, prompt))
         if key in {"preview", "save", "restore"}:
             requests.append(("gap_" + key, PROMPTS[9]))
+    requests.extend(
+        [
+            ("uk_schema", "Покажи таблиці, стовпці та зовнішні ключі в схемі public."),
+            (
+                "uk_all",
+                "Покажи стовпці group_id, n і mean_gain з представлення learning_gains. Відсортуй за group_id.",
+            ),
+            ("uk_count", "Скільки всього записів у таблиці results?"),
+        ]
+    )
     async with agent.connect(port) as session, httpx.AsyncClient(timeout=180, trust_env=False) as http:
         client = agent.Client(session, (await session.list_tools()).tools)
         chat = Chat(client, http, MODEL, DB)
