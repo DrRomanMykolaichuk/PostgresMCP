@@ -82,9 +82,8 @@ def validate_sql(step, statement):
             and root.targetList[0].name == "post_test"
             and getattr(getattr(root.targetList[0].val, "val", None), "ival", None)
             == (58 if step.key == "restore" else 68)
-            and root.returningClause
             and not root.fromClause,
-            "Update only post_test and return id, post_test",
+            "Update only post_test to the numeric value requested",
         )
     return statement
 
@@ -109,7 +108,7 @@ def request_spec(step, db):
         "CreateStmt": "Write a single CREATE TABLE statement. Use the exact column names and order requested.",
         "InsertStmt": "Use one PostgreSQL INSERT statement with an explicit column list. For series use an INSERT with SELECT and a named generate_series column.",
         "ViewStmt": "Write one CREATE VIEW statement. Name the two aggregates using AS.",
-        "UpdateStmt": "Return only a single UPDATE statement with RETURNING id, post_test. Transaction control is external.",
+        "UpdateStmt": "Write a single PostgreSQL UPDATE with a WHERE clause matching the single integer id. Do not include RETURNING.",
         "SelectStmt": "Return one PostgreSQL SELECT with exactly the columns requested.",
         "Explain": "Return only a SELECT. The server adds EXPLAIN.",
     }[step.kind]
@@ -187,7 +186,11 @@ def to_call(step, db, proposal):
     statement = validate_sql(step, proposal["statement"])
     if step.kind in {"SelectStmt", "Explain"}:
         return ("query" if step.kind == "SelectStmt" else "explain"), {**base, "statement": statement}
-    return "transaction", {**base, "statements": [statement], "commit": step.key != "preview"}
+    statements = [statement]
+    if step.kind == "UpdateStmt":
+        # A separate read in the same transaction shows the value even in rollback mode.
+        statements.append("SELECT id, post_test FROM results WHERE id = 10")
+    return "transaction", {**base, "statements": statements, "commit": step.key != "preview"}
 
 
 def verify(step, db, data):
@@ -232,7 +235,10 @@ def verify(step, db, data):
                 "Unexpected insert count",
             )
         if step.kind == "UpdateStmt":
-            check(row.get("rows") == [[10, 58 if key == "restore" else 68]], "Unexpected changed row")
+            check(
+                data["results"][-1].get("rows") == [[10, 58 if key == "restore" else 68]],
+                "Unexpected changed row",
+            )
 
 
 def check_gap(data, expected):
@@ -258,6 +264,12 @@ async def run_lesson(client, http, model, db, *, pause=True, observer=None):
     for number, step in enumerate(steps, 1):
         prompt = step.prompt
         print(f"\n[{number}/{len(steps)}] {step.key} | {prompt}", flush=True)
+        if step.kind == "UpdateStmt":
+            print(
+                "Operator policy:",
+                "ROLLBACK" if step.key == "preview" else "COMMIT",
+                "| client will read the row before finishing the transaction.",
+            )
         if pause:
             user = input("Enter to send, type your own wording or /quit > ").strip()
             if user == "/quit":

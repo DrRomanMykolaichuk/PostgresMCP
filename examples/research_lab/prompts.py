@@ -66,19 +66,19 @@ def lesson(database):
         ),
         Step(
             "preview",
-            "Temporarily change post_test to 68 only for the participant with id 10 in results. Return the id and new post_test. Roll the change back.",
+            "In results, set post_test to 68 only for the row with id 10.",
             "UpdateStmt",
             "results",
         ),
         Step(
             "save",
-            "Change post_test to 68 only for the participant with id 10 in results. Return the id and new post_test. Save this change.",
+            "In results, set post_test to 68 only for the row with id 10.",
             "UpdateStmt",
             "results",
         ),
         Step(
             "restore",
-            "Restore post_test to 58 only for the participant with id 10 in results. Return the id and new post_test. Save this change.",
+            "In results, set post_test to 58 only for the row with id 10.",
             "UpdateStmt",
             "results",
         ),

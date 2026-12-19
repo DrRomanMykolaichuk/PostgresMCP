@@ -51,7 +51,11 @@ def test_only_session_controls_target_and_commit():
     for key in ("preview", "save"):
         tool, args = to_call(STEPS[key], DB, {"statement": sql})
         assert tool == "transaction"
-        assert args == {"database": DB, "commit": key == "save", "statements": [sql]}
+        assert args == {
+            "database": DB,
+            "commit": key == "save",
+            "statements": [sql, "SELECT id, post_test FROM results WHERE id = 10"],
+        }
 
 
 def test_verification_rejects_wrong_sign_or_count():
@@ -70,3 +74,110 @@ def test_fresh_target_required_before_model():
 
     with pytest.raises(ValueError, match="fresh"):
         asyncio.run(run_lesson(Client(), None, "unused", DB, pause=False))
+
+
+def test_bad_original_aggregate_is_rejected():
+    with pytest.raises(ValueError, match="AVG"):
+        to_call(
+            STEPS["compare"],
+            DB,
+            {
+                "statement": "SELECT group_id,COUNT(id),(post_test-pre_test)/COUNT(id) FROM results GROUP BY group_id"
+            },
+        )
+
+
+def test_permission_denied_does_not_retry(monkeypatch):
+    from examples.research_lab import live
+
+    asked = []
+
+    class Client:
+        async def call(self, tool, args):
+            if tool == "list_databases":
+                return {"mode": "administrator", "databases": [{"name": DB, "exists": False}]}
+            asked.append(tool)
+            raise ValueError("Operator denied this operation")
+
+    decisions = iter(["list_databases", "create_database"])
+
+    async def propose(*args):
+        return {"tool": next(decisions)}
+
+    monkeypatch.setattr(live, "generate", propose)
+    with pytest.raises(ValueError, match="denied"):
+        asyncio.run(run_lesson(Client(), None, "test", DB, pause=False))
+    assert asked == ["create_database"]
+
+
+def test_existing_database_removed_from_model_choices():
+    import json
+
+    import httpx
+    from mcp.types import Tool
+
+    from agent import ask
+
+    class Client:
+        tools = {
+            name: Tool(name=name, inputSchema={"type": "object"})
+            for name in ("list_databases", "create_database", "transaction")
+        }
+
+        async def call(self, tool, args):
+            assert tool == "list_databases"
+            return {"databases": [{"name": DB, "exists": True}]}
+
+    def reply(request):
+        choices = json.loads(request.content)["tools"]
+        assert {t["function"]["name"] for t in choices} == {"list_databases", "transaction"}
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Already exists"}}]})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as http:
+            assert await ask(Client(), http, "ollama", "fake", DB, "Make two tables") == 0
+
+    asyncio.run(run())
+
+
+def test_dialogue_cannot_replay_same_change():
+    import httpx
+    from mcp.types import Tool
+
+    from agent import ask
+
+    writes = []
+
+    class Client:
+        tools = {"transaction": Tool(name="transaction", inputSchema={"type": "object"})}
+
+        async def call(self, tool, args):
+            writes.append(tool)
+            return {"committed": True}
+
+    def reply(req):
+        message = {
+            "tool_calls": [
+                {
+                    "id": "one",
+                    "type": "function",
+                    "function": {
+                        "name": "transaction",
+                        "arguments": {
+                            "database": DB,
+                            "statements": ["INSERT INTO cohorts VALUES ('B')"],
+                            "commit": True,
+                        },
+                    },
+                }
+            ]
+        }
+        return httpx.Response(200, json={"choices": [{"message": message}]})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as http:
+            with pytest.raises(ValueError, match="Duplicate"):
+                await ask(Client(), http, "ollama", "fake", DB, "Save B")
+
+    asyncio.run(run())
+    assert writes == ["transaction"]
