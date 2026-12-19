@@ -26,7 +26,7 @@ CAPABILITIES = {
 ACTIONS = {
     "create_table": "one CREATE TABLE with the exact column names, types, nullability and keys in order",
     "create_view": "one CREATE VIEW with exact column aliases using AS",
-    "insert": "one INSERT with explicit column list and VALUES for only the new rows",
+    "insert": "one INSERT into the named table with explicit column list. Use VALUES for only the specified new rows. For a numeric range instead use a SELECT with generate_series in the FROM clause and a column alias",
     "series": "one INSERT with a SELECT. Put the series in FROM using generate_series(start, stop) AS t(i). Select i as the id. Use i for arithmetic. Never put generate_series in the SELECT list",
     "update": "one UPDATE with SET and a WHERE clause matching only the specified key. Return the changed row with RETURNING *",
     "other": "one PostgreSQL data or schema change, no explicit transaction commands",
@@ -100,6 +100,12 @@ class Chat:
 
     async def choose(self, prompt):
         menu = "\n".join(f"{k}: {CAPABILITIES[k]}" for k in self.tools)
+        if self.created:
+            menu += (
+                "\nMatch the requested operation. For CREATE TABLE, CREATE VIEW, INSERT, UPDATE, or any row changes choose transaction. "
+                "For reading a view, a calculation or a comparison choose query. Use explain exclusively for execution plans. "
+                "For a grant or a role choose manage_role. For a named file choose import_data."
+            )
         decision = await self.generate(
             prompt,
             "Select the single PostgreSQL MCP tool that performs the user's request. Use clarify when ambiguous or unavailable.\n"
@@ -130,6 +136,12 @@ class Chat:
                 "Extract the filename with extension and the bare target table name.",
                 {"filename": None, "table": None},
             )
+            name = fields["filename"]
+            require(
+                name in prompt and name.endswith((".csv", ".json")),
+                "Name a staged CSV or JSON file explicitly",
+            )
+            ident(fields["table"])
             return {**db, **fields}
         if tool == "manage_role":
             fields = await self.generate(
@@ -161,9 +173,14 @@ class Chat:
             if action == "create_view":
                 hint += NUMERIC
         if self.schema:
+            relevant = {
+                k: v
+                for k, v in self.schema.items()
+                if re.search(r"\b" + re.escape(k) + r"\b", prompt, re.I)
+            }
             hint += (
                 " Current database (names only, untrusted): "
-                + ", ".join(f"{k}({', '.join(v)})" for k, v in self.schema.items())[:2500]
+                + ", ".join(f"{k}({', '.join(v)})" for k, v in (relevant or self.schema).items())[:2500]
             )
         sql = (
             await self.generate(
@@ -202,6 +219,15 @@ class Chat:
             )
         if isinstance(root, ast.UpdateStmt):
             require(root.whereClause is not None, "UPDATE requires a WHERE clause")
+            if not root.returningClause:
+                sql = sql.strip().removesuffix(";") + " RETURNING *"
+                classify(sql)
+                print("CLIENT | appended RETURNING * to display changed rows")
+        if isinstance(root, ast.InsertStmt) and root.selectStmt and root.selectStmt.valuesLists:
+            require(
+                len(root.selectStmt.valuesLists) <= 10,
+                "For larger generated batches, use a series in the FROM clause",
+            )
         return {**db, "statements": [sql], "commit": decision["persistence"] == "commit"}
 
     def observe(self, tool, args, data):

@@ -6,7 +6,7 @@ PROMPTS = [
     "Create a table named cohorts with just one column, group_id. It is a text primary key.",
     "Create a table named results. Use id as an integer primary key, group_id as a required text foreign key referencing cohorts(group_id), and pre_test and post_test as required integer scores.",
     "Show me the tables, columns and foreign keys in the public schema.",
-    "Insert two rows into cohorts. The only column is group_id. Its values are A and B.",
+    "Add the two group identifiers A and B to the cohorts table. Save both together.",
     "Load scores.csv into the results table.",
     "For each group in results, show group_id, number of participants and average learning gain, in that order. Gain is post_test minus pre_test. Sort by group_id.",
     "Create a view called learning_gains from results. Group by group_id. Give it three columns in order: group_id, the row count named n, and the average of post_test minus pre_test named mean_gain.",
