@@ -138,6 +138,15 @@ async def run(args):
         tools = (await session.list_tools()).tools
         client = Client(session, tools)
         print("MCP tools/list |", ", ".join(client.tools))
+        if args.day5:
+            from examples.research_lab.live import run_lesson
+
+            if args.provider != "ollama":
+                raise ValueError("The guided lab uses local Ollama")
+            async with httpx.AsyncClient(timeout=180, trust_env=False) as http:
+                return await run_lesson(
+                    client, http, args.model or os.getenv("OLLAMA_MODEL", "llama3.2:3b"), args.database
+                )
         if args.check:
             await client.call("list_databases", {})
             return
@@ -182,6 +191,9 @@ def main():
     load_dotenv(ROOT / ".env")
     p = argparse.ArgumentParser(description=__doc__)
     mode = p.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--day5", action="store_true", help="Guided live Ollama rehearsal. Requires a fresh database."
+    )
     mode.add_argument("--demo", action="store_true")
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--ask")
