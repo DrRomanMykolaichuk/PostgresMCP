@@ -216,3 +216,11 @@ def test_series_parameters_are_bounded():
     tool, args = to_call(STEPS["twenty"], DB, proposal)
     assert tool == "transaction" and args["commit"]
     assert "SELECT i, 'C', i + 30, i + 40 FROM generate_series(11, 30)" in args["statements"][0]
+
+
+@pytest.mark.parametrize("step", ["all", "plan"])
+def test_plain_view_read(step):
+    with pytest.raises(ValueError):
+        validate_sql(STEPS[step], "SELECT json_agg(group_id) FROM learning_gains")
+    query = "SELECT group_id,n,mean_gain FROM learning_gains ORDER BY group_id"
+    assert validate_sql(STEPS[step], query) == query

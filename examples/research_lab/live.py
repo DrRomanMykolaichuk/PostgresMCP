@@ -53,6 +53,14 @@ def validate_sql(step, statement):
             {"avg", "count"} <= tables.functions and "results" in tables.names,
             "Use AVG on the paired score difference and COUNT in the same grouped query on results.",
         )
+    if step.key in {"all", "plan"}:
+        check(
+            not tables.functions
+            and len(root.fromClause or ()) == 1
+            and isinstance(root.fromClause[0], ast.RangeVar)
+            and root.sortClause,
+            "Read the view directly in group_id order. Do not use functions or subqueries.",
+        )
     if not read:
         rel = root.view if step.kind == "ViewStmt" else root.relation
         check(rel.relname == step.target, "Unexpected target")
@@ -182,6 +190,8 @@ def request_spec(step, db):
         hint += " Use COUNT for sample size and AVG applied to the subtraction of the two score columns. Group by group_id. Return plain columns, no JSON functions."
     if step.key == "group_c":
         hint = "Add exactly ONE new row using a single VALUES tuple. The existing rows must not be inserted again."
+    if step.key in {"all", "plan"}:
+        hint = "Write a simple PostgreSQL SELECT of the requested columns directly from the view with ORDER BY. Return plain columns. No JSON functions, no aggregation, no subqueries, no EXPLAIN. The server handles the output format."
     if step.key == "gap":
         hint += (
             " Subtract two parenthesized scalar subqueries. Do not use joins, CTEs or JSON functions."

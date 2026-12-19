@@ -91,7 +91,7 @@ def lesson(database):
         ),
         Step(
             "all",
-            "Read group_id, n and mean_gain in that order for every group from learning_gains, sorted by group_id.",
+            "Show the three columns group_id, n and mean_gain from the learning_gains view. Order by group_id.",
             "SelectStmt",
             "learning_gains",
         ),
@@ -106,7 +106,7 @@ def lesson(database):
         ),
         Step(
             "plan",
-            "Show the execution plan for reading all rows from learning_gains in group_id order, without executing the query.",
+            "Plan a read of all columns from the learning_gains view in group_id order. The server will explain the query without running it.",
             "Explain",
             "learning_gains",
         ),
