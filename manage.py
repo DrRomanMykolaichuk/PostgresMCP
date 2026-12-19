@@ -84,6 +84,9 @@ def start(cfg):
         compose("up", "-d", "--wait")
     elif cfg.backend == "local":
         if not (DATA / "PG_VERSION").exists():
+            # Give initdb an existing empty leaf. Its restricted Windows process
+            # need not create or inspect any ancestors owned by the test runner.
+            DATA.mkdir(exist_ok=True)
             subprocess.run(
                 [
                     executable("initdb"),

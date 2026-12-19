@@ -26,7 +26,7 @@ jobs:
       - name: Run a local CPU model on the disposable runner
         run: |
           docker run -d --name model -p 127.0.0.1:11434:11434 ollama/ollama
-          curl --fail --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:11434/
-          docker exec model ollama pull llama3.2:3b
+          curl --fail --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:11434/
+          docker exec model ollama pull llama3.2:3b > pull.log 2>&1 || { tail -c 500 pull.log; exit 1; }
           docker exec model ollama list
       - run: python -m tests.live_model
