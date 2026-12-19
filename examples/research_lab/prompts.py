@@ -82,10 +82,10 @@ def lesson(database):
             "UpdateStmt",
             "results",
         ),
-        Step("group_c", "Add a third group with group_id C to cohorts.", "InsertStmt", "cohorts"),
+        Step("group_c", "Insert one new row into cohorts. Its group_id is C.", "InsertStmt", "cohorts"),
         Step(
             "twenty",
-            "Add twenty synthetic participants to results for group C. Generate the integers 11 through 30 as id with generate_series. For each id, pre_test equals id plus 30 and post_test equals id plus 40.",
+            "Add twenty synthetic rows to results for group C only. Use generate_series for integers from 11 through 30 with the column alias i. Set id to i, group_id to the text C, pre_test to i plus 30 and post_test to i plus 40.",
             "InsertStmt",
             "results",
         ),

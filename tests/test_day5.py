@@ -181,3 +181,14 @@ def test_dialogue_cannot_replay_same_change():
 
     asyncio.run(run())
     assert writes == ["transaction"]
+
+
+def test_group_c_cannot_duplicate_previous_groups():
+    with pytest.raises(ValueError, match="exactly"):
+        to_call(
+            STEPS["group_c"], DB, {"statement": "INSERT INTO cohorts(group_id) VALUES ('A'),('B'),('C')"}
+        )
+    tool, params = to_call(
+        STEPS["group_c"], DB, {"statement": "INSERT INTO cohorts(group_id) VALUES ('C')"}
+    )
+    assert tool == "transaction" and params["commit"]

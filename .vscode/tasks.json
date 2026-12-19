@@ -278,7 +278,9 @@
       "command": "${workspaceFolder}/.venv/bin/python",
       "args": [
         "agent.py",
-        "--day5"
+        "--day5",
+        "--model",
+        "llama3.2:3b"
       ],
       "windows": {
         "command": "${workspaceFolder}/.venv/Scripts/python.exe"
@@ -302,7 +304,9 @@
         "agent.py",
         "--day5",
         "--database",
-        "practice_lab"
+        "practice_lab",
+        "--model",
+        "llama3.2:3b"
       ],
       "windows": {
         "command": "${workspaceFolder}/.venv/Scripts/python.exe"
@@ -350,7 +354,9 @@
         "agent.py",
         "--day5",
         "--database",
-        "${input:labName}"
+        "${input:labName}",
+        "--model",
+        "llama3.2:3b"
       ],
       "windows": {
         "command": "${workspaceFolder}/.venv/Scripts/python.exe"

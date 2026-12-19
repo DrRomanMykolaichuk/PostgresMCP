@@ -25,7 +25,6 @@ def check(ok, message):
 class Relations(Visitor):
     def __init__(self):
         self.names = set()
-
         self.functions = set()
 
     def visit_FuncCall(self, ancestors, node):
@@ -66,6 +65,21 @@ def validate_sql(step, statement):
         check("PRIMARY KEY" in statement.upper(), "Missing primary key")
         if step.key == "results":
             check("cohorts" in tables.names, "Missing reference to cohorts")
+    if step.key in ("groups", "group_c"):
+        values = root.selectStmt.valuesLists if root.selectStmt else None
+        expected = ["A", "B"] if step.key == "groups" else ["C"]
+        check(
+            values
+            and len(values) == len(expected)
+            and all(
+                len(row) == 1
+                and isinstance(row[0], ast.A_Const)
+                and getattr(row[0].val, "sval", None) == key
+                for row, key in zip(values, expected)
+            )
+            and not root.onConflictClause,
+            "Insert exactly the requested group identifiers in order: " + str(expected),
+        )
     if step.kind == "UpdateStmt":
         w = root.whereClause
         check(
@@ -114,6 +128,8 @@ def request_spec(step, db):
     }[step.kind]
     if step.key in {"view", "compare"}:
         hint += " Use COUNT for sample size and AVG applied to the subtraction of the two score columns. Group by group_id. Return plain columns, no JSON functions."
+    if step.key == "group_c":
+        hint = "Add exactly ONE new row using a single VALUES tuple. The existing rows must not be inserted again."
     if step.key == "gap":
         hint += (
             " Subtract two parenthesized scalar subqueries. Do not use joins, CTEs or JSON functions."
