@@ -155,10 +155,24 @@ class Chat:
             shape[param] = int if kind in integers else None
         values = await self.generate(
             prompt,
-            f"Extract parameters for a sequence of rows in {table}. The inclusive first and last numbers belong to {key}. Each offset is the integer added to {key} for that column. Copy constant text values exactly, without quotes.",
+            f"Extract the literal first and last {key} and the named offsets for the {table} table. Copy each offset exactly as written. Do not add or calculate any numbers. Copy the constant text without quotes.",
             shape,
         )
         print("OLLAMA RANGE", json.dumps(values), flush=True)
+        # Only user-supplied literals may be applied to an entire range.
+        numbers = set(re.findall(r"(?<![\w.])-?\d+(?!\w)", prompt))
+        for field, value in values.items():
+            if type(value) is int:
+                require(
+                    str(value) in numbers,
+                    f"Unmentioned value for {field}. Spell out the range and each offset.",
+                )
+                if field.endswith("_offset"):
+                    label = re.escape(field.removesuffix("_offset"))
+                    exact = re.search(rf"\b{label}\s+offset(?: is| of)?\s+(-?\d+)\b", prompt, re.I)
+                    require(not exact or value == int(exact[1]), f"Offset mismatch for {field}")
+            else:
+                require(value in prompt, f"Missing text literal for {field}")
         start, end = values["first_id"], values["last_id"]
         require(1 <= end - start + 1 <= 1000, "Range must contain 1 to 1000 rows")
         expr = [pg.SQL("i")]

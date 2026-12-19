@@ -15,7 +15,7 @@ PROMPTS = [
     "Update the row with id 10 in results. Set post_test to 68. Save the change.",
     "Restore and save the original score. In results, set post_test to 58 only for the row with id 10.",
     "Insert one new row into cohorts. Its group_id is C.",
-    "Insert a series of 20 new rows into the results table. Use consecutive ids 11 through 30. Use group_id C, pre_test equal to id plus 30, post_test equal to id plus 40.",
+    "Insert a series of 20 new rows into the results table. Use consecutive ids 11 through 30 and group_id C. The pre_test offset is 30. The post_test offset is 40. Add each offset to the id.",
     "Show the three columns group_id, n and mean_gain from the learning_gains view. Order by group_id.",
     "Create the non-login role client_research_lab_reviewer. Do not grant access yet.",
     "Give the existing role client_research_lab_reviewer read-only access to tables in the public schema.",
