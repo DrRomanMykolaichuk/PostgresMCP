@@ -162,17 +162,18 @@ async def audience_questions(client, http):
 
     prompts = [
         (
-            "Use the query tool once on research_lab. Read group_id and n from learning_gains in group_id order. Show the counts. Which group has the most participants?",
+            "Use the query tool once. The database is research_lab. Read all three rows of the learning_gains view. Show only group_id and n, ordered by group_id. No grouping or aggregation. Report the three rows and stop.",
             "learning_gains",
             [("A", 5), ("B", 5), ("C", 20)],
         ),
         (
-            "Use the query tool once on research_lab. From results, show group_id and the average of post_test minus pre_test for each group. Sort by group_id and report the three averages.",
+            "Use the query tool once. The database is research_lab. From results, show group_id and the average of post_test minus pre_test. Use AVG on the difference. Group by group_id and order by group_id. Report the three rows and stop.",
             "results",
             [("A", Decimal("22")), ("B", Decimal("7.8")), ("C", Decimal("10"))],
         ),
     ]
-    for number, (prompt, relation, expected) in enumerate(prompts, 1):
+
+    async def check_one(number, prompt, relation, expected):
         print(f"[Audience {number}] {prompt}", flush=True)
         recorder = Recorder()
         await agent.ask(recorder, http, "ollama", MODEL, DB, prompt, "inspect_schema,query")
@@ -182,6 +183,16 @@ async def audience_questions(client, http):
         if relation not in statement.lower() or [(g, Decimal(str(v))) for g, v in rows] != expected:
             raise ValueError("Unexpected free-agent query result")
         print(f"PASS audience {number} | verified returned rows | review prose separately")
+
+    failures = []
+    for number, args in enumerate(prompts, 1):
+        try:
+            await check_one(number, *args)
+        except (ValueError, TypeError, KeyError, httpx.HTTPError) as error:
+            print(f"FAIL audience {number} | {error!r}")
+            failures.append(error)
+    if failures:
+        raise ExceptionGroup("Audience query checks", failures)
 
 
 async def rehearse(cfg, port, questions=False):
