@@ -2,13 +2,28 @@
 
 Control PostgreSQL through a local MCP server. Inspect schemas, create databases, run SQL, import CSV or JSON, review transactions, manage roles and restore a backup. An independent terminal agent works with Ollama or Groq. The model never needs a database password.
 
-**[Інструкція для VS Code і сценарій Day 5 українською](docs/DAY5-UK.md)** · [Operator guide](docs/OPERATIONS.md) · [Test scope](docs/TESTING.md)
+**[Інструкція для VS Code і сценарій Day 5 українською](docs/DAY5-UK.md)** · [Протокол запитів і відповідей](docs/DAY5-TRACE.md) · [Operator guide](docs/OPERATIONS.md) · [Test scope](docs/TESTING.md)
 
 ## From a fresh clone to a running lab
 
 Use Python 3.12 x64 and an ordinary user account. Docker and a system PostgreSQL service are optional. First run needs internet to install packages. On Linux the native binaries require libxml2.so.2. On systems without that ABI set PGMCP_BIN to a compatible PostgreSQL 17 bin directory. The lab bundles a third-party distribution of PostgreSQL 17.11 via [postgresql-binaries](https://pypi.org/project/postgresql-binaries/17.11.0/). Keep this isolated cluster for approved test data.
 
-Open the project folder in VS Code. Select **Tasks: Run Task** from the command palette and run **01** to prepare the lab, **02** to start the interactive server, **03** to check it and **04** for rehearsal. Task **05** runs the on-stage script, **06** checks the calculation and **07–08** start Ollama clients. You can also run the commands below.
+## Day 5 with real Ollama
+
+Open the project folder in VS Code. Choose **Terminal → Run Task…** for each number. Install [Ollama](https://ollama.com/download) first and make sure its local service is running.
+
+| Goal | VS Code tasks |
+|---|---|
+| Preflight with a disposable database | **01** prepare Python and PostgreSQL → **11** pull Llama 3.2 3B → **12** run the live test |
+| Teach from an empty database | **02** keep the administrator server open → **03** check targets → **13** live guided session → **06** verify |
+| Rehearse with operator approval | Use **14** in place of 13 for a fresh practice_lab. |
+| Repeat using another name | **15** allow a name, restart 02, then **16** choose that name. |
+| Ask independent questions | **07** offers read tools. **08** exposes all tools in the active server mode. |
+| Fallback without a model | **04** and **05** run the scripted exercise only. |
+
+The **guided** client puts a natural-language prompt on screen. Press Enter to send it or rephrase the same task. Ollama generates SQL and arguments using structured output. The lesson constrains operations and selects the transaction policy. For the 20-row batch, the model extracts five parameters and the client builds the INSERT. The operator approves writes at the server. The **free** agent uses native model tool calls. The **scripted** fallback has no inference. See [observed behavior, failures and limitations](docs/TESTING.md).
+
+Task 12 starts a fresh temporary cluster, a real MCP HTTP service and a live model client. A test operator approves only lab operations inside that process. It never grants automated approval to the interactive server. To repeat from the project venv, run `python -m tests.day5_live`. Append `--questions` to test two audience questions in free mode as well. The manual commands below assume you already ran `ollama pull llama3.2:3b` once.
 
 ### PowerShell
 
@@ -24,7 +39,7 @@ In terminal 2 use the same project folder.
 ```powershell
 $python = ".\.venv\Scripts\python.exe"
 & $python agent.py --check
-& $python agent.py --demo --database practice_lab
+& $python agent.py --day5 --database practice_lab
 & $python manage.py verify --database practice_lab
 ```
 
@@ -39,13 +54,13 @@ python3.12 prepare.py
 ```bash
 # Terminal 2
 .venv/bin/python agent.py --check
-.venv/bin/python agent.py --demo --database practice_lab
+.venv/bin/python agent.py --day5 --database practice_lab
 .venv/bin/python manage.py verify --database practice_lab
 ```
 
-Review each change in the **server terminal**. Type its four-digit code there or press Enter to deny. The scripted lab calls real MCP tools without an LLM. It uses ten synthetic scores, checks the A − B gain gap of 14.2, rolls back an update, commits it to obtain 12.2 and restores the original values. Add `--extended` for 20 additional synthetic records, role grants and EXPLAIN. Every run needs a fresh database name. Keep `research_lab` for the live session.
+Review each change in the **server terminal**. Type its four-digit code there or press Enter to deny. The live lab requires Ollama with `llama3.2:3b` installed. It checks ten synthetic scores, rolls back an update, commits it, restores the original data, adds 20 records for C, grants a reviewer read access and checks a query plan. With no model, replace `--day5` with `--demo --extended`. Every run needs a fresh database name. Keep `research_lab` for the live session.
 
-## Connect an AI model
+## Free-form questions
 
 With Ollama running and a tool-capable model installed, run these commands after rehearsal. Here and below `python` is the interpreter in `.venv`.
 
@@ -74,7 +89,7 @@ flowchart TD
     Approval -->|Approved| DB
 ```
 
-The service code in [pgmcp](pgmcp) is independent of the teaching dataset. The [research lab](examples/research_lab) contains the fixture and the scripted client scenario. [manage.py](manage.py) handles isolated cluster setup, lifecycle and verification. The MCP server uses 127.0.0.1 port 8765. The lab database uses port 55432. The operator can add target names with `python manage.py allow --database my_lab` followed by a server restart.
+The service code in [pgmcp](pgmcp) is independent of the teaching dataset. The [research lab](examples/research_lab) contains the fixture, guided prompts, live checks and scripted fallback. [manage.py](manage.py) handles isolated cluster setup, lifecycle and verification. The MCP server uses 127.0.0.1 port 8765. The lab database uses port 55432. The operator can add target names with `python manage.py allow --database my_lab` followed by a server restart.
 
 ### Stop and restart
 
