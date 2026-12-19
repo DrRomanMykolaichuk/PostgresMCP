@@ -35,6 +35,17 @@ def check_result(cfg, key, tool, args, data):
             and len(data["rows"][0]) == 1
             and Decimal(str(data["rows"][0][0])) == expected
         )
+    elif key == "counts":
+        assert data["rows"] == [["A", 5], ["B", 5], ["C", 20]]
+    elif key == "recompute":
+        assert (
+            "results" in args["statement"].lower() and "learning_gains" not in args["statement"].lower()
+        )
+        assert [(g, Decimal(str(v))) for g, v in data["rows"]] == [
+            ("A", Decimal("22")),
+            ("B", Decimal("7.8")),
+            ("C", Decimal("10")),
+        ]
     elif key == "rank":
         assert [(g, Decimal(str(a))) for g, a in data["rows"]] == [
             ("A", Decimal("22")),
@@ -44,8 +55,12 @@ def check_result(cfg, key, tool, args, data):
     else:
         assert data["committed"] == (key != "preview")
         if key in {"preview", "save", "restore"}:
-            assert data["results"][0].get("affected", len(data["results"][0].get("rows", []))) == 1
-    observe = {"rank": "plan", "gap_save": "save"}.get(key, key)
+            changed = data["results"][0]
+            assert len(changed["rows"]) == 1
+            row = dict(zip(changed["columns"], changed["rows"][0], strict=True))
+            assert row["id"] == 10 and row["post_test"] == (58 if key == "restore" else 68)
+            print("WITHIN TRANSACTION", row["id"], row["post_test"], data["committed"])
+    observe = {"rank": "plan", "counts": "plan", "recompute": "plan", "gap_save": "save"}.get(key, key)
     verify_database(cfg, SimpleNamespace(key=observe), None, data)
 
 
@@ -54,7 +69,7 @@ async def run(cfg, port):
     from manage import verify
     from pgmcp.chat import Chat
 
-    keys = "discover create cohorts results inspect groups load compare view gap preview save restore group_c twenty all role grant plan rank".split()
+    keys = "discover create cohorts results inspect groups load compare view gap preview save restore group_c twenty all role grant plan counts recompute rank".split()
     requests = []
     for key, prompt in zip(keys, PROMPTS, strict=True):
         requests.append((key, prompt))

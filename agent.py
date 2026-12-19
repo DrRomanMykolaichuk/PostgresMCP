@@ -154,11 +154,54 @@ async def ask(client, http, provider, model, db, prompt, focus=None):
     raise ValueError("Model round limit reached. Review completed calls before retrying.")
 
 
+async def free_chat(client, args):
+    """Exactly the same model path is used by the interactive session and live tests."""
+    from pgmcp.chat import Chat
+
+    if args.provider != "ollama":
+        raise ValueError("--free uses local Ollama")
+    model = args.model or os.getenv("OLLAMA_MODEL", "llama3.2:3b")
+    async with httpx.AsyncClient(timeout=180, trust_env=False) as http:
+        chat = Chat(client, http, model, args.database, args.focus)
+        print(f"FREE CHAT | {model} | target {args.database}")
+        print("One request at a time. Check all changes in the server window.")
+        print("Available to Ollama:", ", ".join(chat.tools))
+        print("/tools for capabilities, /reset to forget metadata, /quit to exit")
+        while True:
+            try:
+                if args.ask:
+                    prompt = args.ask
+                else:
+                    prompt = (await asyncio.to_thread(input, f"{args.database} > ")).strip()
+                if not prompt:
+                    continue
+                if prompt in ("/quit", "/exit"):
+                    return
+                if prompt == "/tools":
+                    print(", ".join(chat.tools))
+                elif prompt == "/reset":
+                    chat = Chat(client, http, model, args.database, args.focus)
+                    print("Local metadata cleared. Database unchanged.")
+                else:
+                    await chat.turn(prompt)
+            except EOFError:
+                return
+            except (ValueError, httpx.HTTPError, KeyError, TypeError, IndexError) as exc:
+                if args.ask:
+                    raise
+                print("Stopped:", repr(str(exc))[:450])
+                print("Check the latest MCP result before resending a change.")
+            if args.ask:
+                return
+
+
 async def run(args):
     async with connect(args.port) as session:
         tools = (await session.list_tools()).tools
         client = Client(session, tools)
         print("MCP tools/list |", ", ".join(client.tools))
+        if args.free:
+            return await free_chat(client, args)
         if args.day5:
             from examples.research_lab.live import run_lesson
 
@@ -215,6 +258,9 @@ def main():
     mode.add_argument(
         "--day5", action="store_true", help="Guided live Ollama rehearsal. Requires a fresh database."
     )
+    p.add_argument(
+        "--free", action="store_true", help="Local Ollama chooses one discovered MCP tool per request"
+    )
     mode.add_argument("--demo", action="store_true")
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--ask")
@@ -229,6 +275,16 @@ def main():
     p.add_argument("--model")
     p.add_argument("--focus", help="Expose a comma-separated subset of tools to the model")
     args = p.parse_args()
+    if args.free and (
+        args.day5
+        or args.demo
+        or args.check
+        or args.call
+        or args.step
+        or args.extended
+        or args.provider != "ollama"
+    ):
+        p.error("--free is a separate Ollama mode. Use it on its own or with --ask.")
     try:
         asyncio.run(run(args))
     except KeyboardInterrupt:
