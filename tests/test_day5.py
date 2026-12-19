@@ -224,3 +224,29 @@ def test_plain_view_read(step):
         validate_sql(STEPS[step], "SELECT json_agg(group_id) FROM learning_gains")
     query = "SELECT group_id,n,mean_gain FROM learning_gains ORDER BY group_id"
     assert validate_sql(STEPS[step], query) == query
+
+
+def test_model_cannot_confuse_group_size_with_gain_or_reverse_sign(monkeypatch):
+    from examples.research_lab import live
+
+    evidence = {
+        "group_id, n, mean_gain": [["A", 5, "22.000"], ["B", 5, "7.8000"], ["C", 20, "10.000"]],
+        "A minus B": "14.2000",
+    }
+    assert [group for group, _ in live.ranked_gains(evidence["group_id, n, mean_gain"])] == [
+        "A",
+        "C",
+        "B",
+    ]
+    replies = iter([("C", "-14.2"), ("A", "-14.2"), ("A", "14.2")])
+
+    async def model_reply(http, model, system, prompt, fields):
+        assert "group A = 22, group C = 10, group B = 7.8" in system
+        assert "A minus B is 14.2" in system
+        leader, gap = next(replies)
+        return dict(leader=leader, difference=gap, sentence="Interpretation")
+
+    monkeypatch.setattr(live, "generate", model_reply)
+    with pytest.raises(ValueError, match="Unverified"):
+        asyncio.run(live.interpret(None, "test", "summarize", evidence))
+    asyncio.run(live.interpret(None, "test", "summarize", evidence))

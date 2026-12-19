@@ -354,6 +354,47 @@ def check_gap(data, expected):
     )
 
 
+def ranked_gains(rows):
+    # Keep n out of the ranking. The most numerous group can have a lower gain.
+    gains = [(g, Decimal(str(gain))) for g, _, gain in rows]
+    return sorted(gains, key=lambda item: item[1], reverse=True)
+
+
+async def interpret(http, model, prompt, evidence):
+    gains = ranked_gains(evidence["group_id, n, mean_gain"])
+    difference = Decimal(str(evidence["A minus B"]))
+    facts = "Mean gain in descending order: " + ", ".join(
+        f"group {g} = {v.normalize():f}" for g, v in gains
+    )
+    facts += f". The measured difference A minus B is {difference.normalize():f} points."
+    print("MCP evidence for interpretation |", facts)
+    system = (
+        "Explain the verified measurements. "
+        + facts
+        + " The first group in this ranking has the highest mean gain. Copy its letter into leader. Copy the given difference as digits with a decimal point. Use one short sentence about this sample."
+    )
+    for attempt in range(2):
+        try:
+            report = await generate(
+                http,
+                model,
+                system,
+                prompt,
+                {"leader": [g for g, _ in gains], "difference": None, "sentence": None},
+            )
+            print("OLLAMA interpretation", json.dumps(report, ensure_ascii=True))
+            check(
+                report["leader"] == gains[0][0] and Decimal(report["difference"]) == difference,
+                "Unverified interpretation. Check model wording against the rows.",
+            )
+            return
+        except (ValueError, InvalidOperation):
+            if attempt:
+                raise
+            print("Rejected interpretation. Retrying only the explanation.")
+            system += " Use the highest mean, and keep the sign of the observed difference. Do not reverse the subtraction."
+
+
 async def run_lesson(client, http, model, db, *, pause=True, observer=None):
     ident(db)
     check(len(db) <= 47, "Use a shorter lab name")
@@ -416,20 +457,7 @@ async def run_lesson(client, http, model, db, *, pause=True, observer=None):
             flush=True,
         )
     print("\n[Interpretation]", interpretation)
-    report = await generate(
-        http,
-        model,
-        "Use these verified MCP results only: "
-        + json.dumps(evidence)
-        + ". For leader use a group letter. For difference copy the numeric value of A minus B without units. Give one short descriptive sentence.",
-        interpretation,
-        {"leader": ["A", "B", "C"], "difference": None, "sentence": None},
-    )
-    print("OLLAMA interpretation", json.dumps(report, ensure_ascii=True))
-    check(
-        report["leader"] == "A" and Decimal(report["difference"]) == Decimal(str(evidence["A minus B"])),
-        "Unverified interpretation. Check model wording against the rows.",
-    )
+    await interpret(http, model, interpretation, evidence)
     print(
         f"DAY 5 PASS | {len(steps)} database prompts + interpretation | {time.monotonic() - started:.1f}s | descriptive results only"
     )
