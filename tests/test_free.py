@@ -348,3 +348,31 @@ def test_invalid_prose_degrades_to_readable_database_rows(capsys):
     assert "total = 2" in out and "UNVERIFIED COMMENT" in out
     assert "OLLAMA ANSWER" not in out and chat.last_answer is None
     assert len(server.calls) == 1
+
+
+def test_incomplete_sentence_retries_prose_without_model_tools_or_mcp():
+    server = Server()
+    messages = iter(
+        [
+            '{"tool":"query"}',
+            '{"statement":"SELECT name,total FROM t"}',
+            '{"answer":"The total is"}',
+            "The total is 2.",
+        ]
+    )
+    requests = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={"message": {"content": next(messages)}})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            chat = Chat(server, http, "local", "sandbox")
+            await chat.turn("What is the total?")
+            return chat.last_answer
+
+    assert asyncio.run(run()) == "The total is 2."
+    assert len(server.calls) == 1 and len(requests) == 4
+    assert "tools" not in requests[-1] and "format" not in requests[-1]
+    assert "total = 2" in requests[-1]["messages"][-1]["content"]

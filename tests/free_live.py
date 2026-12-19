@@ -1,6 +1,7 @@
 """Real Ollama -> agent -> real Streamable HTTP MCP -> empty PostgreSQL cluster."""
 
 import asyncio
+import re
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -103,6 +104,7 @@ async def run(cfg, port):
         chat = Chat(client, http, MODEL, DB)
         print("FREE TOOLS", chat.tools, flush=True)
         failures = []
+        explanations = {}
         for i, (key, prompt) in enumerate(requests, 1):
             print(f"[{i}] {prompt}", flush=True)
             try:
@@ -112,6 +114,8 @@ async def run(cfg, port):
                     continue
                 tool, args, data = await chat.turn(prompt)
                 check_result(cfg, key, tool, args, data)
+                if key in {"compare", "all", "rank", "counts", "recompute", "uk_all"}:
+                    explanations[key] = chat.last_answer or ""
                 print("PASS", i, key, tool, flush=True)
             except Exception as exc:
                 print("FAIL", i, key, repr(exc), flush=True)
@@ -119,6 +123,10 @@ async def run(cfg, port):
         if failures:
             raise ExceptionGroup("Free chat failed. Later drafts were not executed.", failures)
         verify(cfg, DB)
+        if len(explanations) != 6 or not all(explanations.values()):
+            raise ValueError("Missing plain-language explanation. Inspect the MCP rows.")
+        if not re.search(r"\bA\b", explanations["rank"]):
+            raise ValueError("Inspect ranking explanation against the top row")
         print("FREE PASS", len(requests))
 
 
