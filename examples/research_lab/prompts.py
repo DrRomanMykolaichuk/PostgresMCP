@@ -85,7 +85,7 @@ def lesson(database):
         Step("group_c", "Insert one new row into cohorts. Its group_id is C.", "InsertStmt", "cohorts"),
         Step(
             "twenty",
-            "Add twenty synthetic rows to results for group C only. For id, group_id, pre_test and post_test take i, the text C, i plus 30 and i plus 40 respectively. Read i from a series of integers from 11 through 30.",
+            "Add twenty synthetic participants to group C in results. Start at id 11 and end at id 30. The pre-test score is the id plus 30. The post-test score is the id plus 40.",
             "InsertStmt",
             "results",
         ),

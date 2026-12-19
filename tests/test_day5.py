@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from examples.research_lab.live import check_gap, run_lesson, to_call, verify
+from examples.research_lab.live import check_gap, run_lesson, to_call, validate_sql, verify
 from examples.research_lab.prompts import lesson
 
 DB = "research_lab"
@@ -204,6 +204,15 @@ def test_series_source_and_limits_before_call():
         ok.replace("+ 40", "+ 42"),
     ):
         with pytest.raises(ValueError):
-            to_call(STEPS["twenty"], DB, {"statement": insert + bad})
-    tool, args = to_call(STEPS["twenty"], DB, {"statement": insert + ok})
-    assert tool == "transaction" and args["statements"] == [insert + ok]
+            validate_sql(STEPS["twenty"], insert + bad)
+    assert validate_sql(STEPS["twenty"], insert + ok) == insert + ok
+
+
+def test_series_parameters_are_bounded():
+    proposal = dict(group_id="C", first_id="11", last_id="30", pre_offset="30", post_offset="40")
+    for key in proposal:
+        with pytest.raises(ValueError):
+            to_call(STEPS["twenty"], DB, {**proposal, key: "9999"})
+    tool, args = to_call(STEPS["twenty"], DB, proposal)
+    assert tool == "transaction" and args["commit"]
+    assert "SELECT i, 'C', i + 30, i + 40 FROM generate_series(11, 30)" in args["statements"][0]

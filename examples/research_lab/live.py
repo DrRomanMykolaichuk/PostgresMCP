@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 
 from pglast import ast, parse_sql
 from pglast.visitors import Visitor
+from psycopg import sql
 
 from pgmcp.config import ident
 from pgmcp.policy import classify
@@ -158,6 +159,11 @@ def request_spec(step, db):
             "filename": None,
             "table": None,
         }, "Extract the filename with extension and the bare target table name."
+    if step.key == "twenty":
+        return (
+            dict.fromkeys(["group_id", "first_id", "last_id", "pre_offset", "post_offset"]),
+            "Extract the group letter, the inclusive first and last IDs, and the two amounts added to each ID for pre and post scores. Write the numbers as digits only.",
+        )
     hint = {
         "CreateStmt": "Write a single CREATE TABLE statement. Use the exact column names and order requested.",
         "InsertStmt": "Use one PostgreSQL INSERT statement with an explicit column list. For series use an INSERT with SELECT and a named generate_series column.",
@@ -170,8 +176,6 @@ def request_spec(step, db):
         hint += " Use COUNT for sample size and AVG applied to the subtraction of the two score columns. Group by group_id. Return plain columns, no JSON functions."
     if step.key == "group_c":
         hint = "Add exactly ONE new row using a single VALUES tuple. The existing rows must not be inserted again."
-    if step.key == "twenty":
-        hint = "Use an INSERT with explicit column names and a SELECT. Put generate_series only in the FROM clause as a table function with alias s and column i. In the SELECT list use i directly and in the arithmetic."
     if step.key == "gap":
         hint += (
             " Subtract two parenthesized scalar subqueries. Do not use joins, CTEs or JSON functions."
@@ -241,7 +245,27 @@ def to_call(step, db, proposal):
             proposal == {"filename": "scores.csv", "table": "results"}, "Unexpected file or target table"
         )
         return "import_data", {**base, **proposal}
-    statement = validate_sql(step, proposal["statement"])
+    if step.key == "twenty":
+        # The model extracts the batch parameters. The client builds one bounded INSERT.
+        group = proposal["group_id"]
+        params = tuple(int(proposal[k]) for k in ("first_id", "last_id", "pre_offset", "post_offset"))
+        check(
+            group == "C" and params == (11, 30, 30, 40),
+            "Check group, first and last IDs and both offsets",
+        )
+        first, last, pre, post = params
+        statement = (
+            sql.SQL(
+                "INSERT INTO results(id, group_id, pre_test, post_test) "
+                "SELECT i, {}, i + {}, i + {} FROM generate_series({}, {}) AS s(i)"
+            )
+            .format(*(sql.Literal(v) for v in (group, pre, post, first, last)))
+            .as_string()
+        )
+        print("CLIENT | Generated batch SQL from validated Ollama parameters")
+    else:
+        statement = proposal["statement"]
+    statement = validate_sql(step, statement)
     if step.kind in {"SelectStmt", "Explain"}:
         return ("query" if step.kind == "SelectStmt" else "explain"), {**base, "statement": statement}
     statements = [statement]
