@@ -41,6 +41,14 @@ def require(test, message):
         raise ValueError(message)
 
 
+class ToolConflict(ValueError):
+    """Ollama must reconsider the tool before any operation runs."""
+
+    def __init__(self, sql):
+        self.sql = sql
+        super().__init__("SQL and requested tool disagree")
+
+
 class Chat:
     def __init__(self, client, http, model, database, focus=None):
         ident(database)
@@ -98,8 +106,9 @@ class Chat:
             )
         return answer
 
-    async def choose(self, prompt):
-        menu = "\n".join(f"{k}: {CAPABILITIES[k]}" for k in self.tools)
+    async def choose(self, prompt, rejected=None):
+        choices = [k for k in self.tools if k != rejected]
+        menu = "\n".join(f"{k}: {CAPABILITIES[k]}" for k in choices)
         if self.created:
             menu += (
                 "\nMatch the requested operation. For CREATE TABLE, CREATE VIEW, INSERT, UPDATE, or any row changes choose transaction. "
@@ -110,14 +119,14 @@ class Chat:
             prompt,
             "Select the single PostgreSQL MCP tool that performs the user's request. Use clarify when ambiguous or unavailable.\n"
             + menu,
-            {"tool": [*self.tools, "clarify"]},
+            {"tool": [*choices, "clarify"]},
         )
         tool = decision["tool"]
         print("OLLAMA TOOL", tool, flush=True)
-        require(tool in self.tools, "Please request a single action available in this session")
+        require(tool in choices, "Please request a single action available in this session")
         return tool
 
-    async def arguments(self, tool, prompt):
+    async def arguments(self, tool, prompt, prior_sql=None):
         db = {"database": self.database}
         if tool == "list_databases":
             return {}
@@ -160,7 +169,7 @@ class Chat:
         if tool in READ:
             hint = "Write one PostgreSQL SELECT. Use the requested columns in order. Read precomputed view columns directly. Only aggregate if explicitly asked. No JSON or EXPLAIN."
             if tool == "explain":
-                hint = "Write an ordinary SELECT to be planned by the server. No EXPLAIN prefix. Use the requested ordering."
+                hint = "Write a simple PostgreSQL SELECT of the requested columns directly from the view with ORDER BY. Return plain columns. No JSON functions, no aggregation, no subqueries, no EXPLAIN. The server handles the output format."
         else:
             decision = await self.generate(
                 prompt,
@@ -183,14 +192,20 @@ class Chat:
                 + ", ".join(f"{k}({', '.join(v)})" for k, v in (relevant or self.schema).items())[:2500]
             )
         sql = (
-            await self.generate(
-                prompt,
-                hint + " Use plain PostgreSQL SQL, no comments, no Markdown, no transaction commands.",
-                {"statement": None},
-            )
-        )["statement"]
+            prior_sql
+            or (
+                await self.generate(
+                    prompt,
+                    hint
+                    + " Use plain PostgreSQL SQL, no comments, no Markdown, no transaction commands.",
+                    {"statement": None},
+                )
+            )["statement"]
+        )
         print("OLLAMA SQL", json.dumps(sql), flush=True)
-        mode = classify(sql, read_only=tool in READ)
+        mode = classify(sql)
+        if (mode == "reader") != (tool in READ):
+            raise ToolConflict(sql)
         if tool in READ:
             return {**db, "statement": sql}
         root = parse_sql(sql)[0].stmt
@@ -207,7 +222,14 @@ class Chat:
             "series": ast.InsertStmt,
             "other": (ast.IndexStmt, ast.AlterTableStmt, ast.CreateSchemaStmt),
         }
-        require(isinstance(root, kinds[action]), "SQL does not match the proposed change")
+        if not isinstance(root, kinds[action]):
+            revised = await self.generate(
+                sql,
+                "Classify this PostgreSQL statement. INSERT with VALUES adds rows, UPDATE edits rows. Use create_view for CREATE VIEW.",
+                {"action": list(ACTIONS)},
+            )
+            print("OLLAMA RECLASSIFY", json.dumps(revised))
+            require(isinstance(root, kinds[revised["action"]]), "SQL does not match the proposed change")
         if decision["persistence"] == "commit":
             require(
                 not re.search(
@@ -295,7 +317,15 @@ class Chat:
     async def turn(self, prompt):
         self.last_answer = None
         tool = await self.choose(prompt)
-        args = await self.arguments(tool, prompt)
+        try:
+            args = await self.arguments(tool, prompt)
+        except ToolConflict as conflict:
+            if tool == "explain":
+                raise
+            print("Tool mismatch. No MCP call yet. Requesting a new choice from Ollama.")
+            tool = await self.choose("Execute this PostgreSQL statement: " + conflict.sql, rejected=tool)
+            require(tool in {"transaction", "query"}, "No matching SQL tool selected")
+            args = await self.arguments(tool, prompt, prior_sql=conflict.sql)
         data = await self.client.call(tool, args)
         self.observe(tool, args, data)
         if tool == "query":
