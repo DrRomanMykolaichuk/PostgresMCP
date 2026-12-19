@@ -150,13 +150,20 @@ def test_vscode_task_targets():
     from pgmcp.config import ROOT
 
     tasks = json.loads((ROOT / ".vscode/tasks.json").read_text())["tasks"]
-    assert len(tasks) == 16
+    assert [t["label"][:2] for t in tasks] == [f"{i:02}" for i in range(1, 21)]
+    for i in (16, 18):
+        assert tasks[i]["args"][:2] == ["agent.py", "--free"]
+        assert "--focus" not in tasks[i]["args"]
+    assert tasks[17]["args"] == ["-u", "-m", "tests.free_live"]
+    assert tasks[18]["args"][-1] == tasks[19]["args"][-1] == "${input:labName}"
     for task in tasks:
         if task["command"] == "ollama":
             assert task["args"] == ["pull", "llama3.2:3b"]
             continue
-        if task["args"][0] == "-m":
-            assert (ROOT / (task["args"][1].replace(".", "/") + ".py")).is_file()
+        if "-m" in task["args"]:
+            assert (
+                ROOT / (task["args"][task["args"].index("-m") + 1].replace(".", "/") + ".py")
+            ).is_file()
         else:
             assert (ROOT / task["args"][0]).is_file()
         assert task["type"] == "process"

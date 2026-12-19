@@ -1,0 +1,26 @@
+"""User input for live black-box tests. Never imported by the agent."""
+
+PROMPTS = [
+    "Which databases are available to me, and which already exist?",
+    "Create a new database named research_lab.",
+    "Create a table named cohorts with just one column, group_id. It is a text primary key.",
+    "Create a table named results. Use id as an integer primary key, group_id as a required text foreign key referencing cohorts(group_id), and pre_test and post_test as required integer scores.",
+    "Show me the tables, columns and foreign keys in the public schema.",
+    "Insert two new rows into the cohorts table, one with group_id A and one with group_id B. Save them.",
+    "Load scores.csv into the results table.",
+    "For each group in results, show group_id, number of participants and average learning gain, in that order. Gain is post_test minus pre_test. Sort by group_id.",
+    "Create and save a new view named learning_gains. In this view group the results table by group_id. Its three columns should be group_id, the row count named n, and the average of post_test minus pre_test named mean_gain.",
+    "From learning_gains calculate a single number. Subtract the mean_gain where group_id is B from the mean_gain where group_id is A. Use two scalar subqueries.",
+    "Update the row with id 10 in results. Set post_test to 68. Preview only. Roll back the change.",
+    "Update the row with id 10 in results. Set post_test to 68. Save the change.",
+    "Restore and save the original score. In results, set post_test to 58 only for the row with id 10.",
+    "Insert one new row into cohorts. Its group_id is C.",
+    "Insert a series of 20 new rows into the results table. Use consecutive ids 11 through 30 and group_id C. The pre_test offset is 30. The post_test offset is 40. Add each offset to the id.",
+    "Show the three columns group_id, n and mean_gain from the learning_gains view. Order by group_id.",
+    "Create the non-login role client_research_lab_reviewer. Do not grant access yet.",
+    "Give the existing role client_research_lab_reviewer read-only access to tables in the public schema.",
+    "Show the execution plan for reading the learning_gains view in group_id order without executing it.",
+    "Show group_id and n for all three rows of learning_gains, in group_id order. These are already the counts.",
+    "The table name is results. Show group_id and the average of post_test minus pre_test from the results table. Group by group_id and order by group_id.",
+    "From the learning_gains view show group_id and mean_gain for every group, in descending order of mean_gain. Which group is first?",
+]
