@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import os
+import re
 import shutil
 import socket
 import subprocess
@@ -16,7 +18,21 @@ DATA = HOME / "data"
 
 
 def initialize_files():
+    new_home = not HOME.exists()
     HOME.mkdir(exist_ok=True, mode=0o700, parents=True)
+    if os.name == "nt" and new_home:
+        # initdb drops the Administrators group. Use the current user's SID for
+        # this new private directory, even on an elevated Windows CI runner.
+        who = subprocess.check_output(["whoami.exe", "/user", "/fo", "csv", "/nh"])
+        match = re.search(rb"S-1-[0-9-]+", who)
+        if not match:
+            raise ValueError("Cannot determine the current Windows account")
+        sid = match.group().decode("ascii")
+        subprocess.run(
+            ["icacls.exe", str(HOME), "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F"],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
     for name in ("imports", "exports", "backups", "credentials"):
         (HOME / name).mkdir(mode=0o700, exist_ok=True)
     if not (HOME / "token").exists():

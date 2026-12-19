@@ -38,7 +38,7 @@ def manage(*args):
 
 @pytest.fixture(scope="module")
 def cluster(tmp_path_factory):
-    home = tmp_path_factory.mktemp("postgres")
+    home = tmp_path_factory.mktemp("postgres") / "lab"
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("PGMCP_HOME", str(home))
         for module in (pgmcp.config, pgmcp.operations, agent, server):

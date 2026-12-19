@@ -6,7 +6,7 @@ Control PostgreSQL through a local MCP server. Inspect schemas, create databases
 
 ## From a fresh clone to a running lab
 
-Use Python 3.12 x64 and an ordinary user account. Docker and a system PostgreSQL service are optional. First run needs internet to install packages. The lab bundles a third-party distribution of PostgreSQL 17.11 via [postgresql-binaries](https://pypi.org/project/postgresql-binaries/17.11.0/). Keep this isolated cluster for approved test data.
+Use Python 3.12 x64 and an ordinary user account. Docker and a system PostgreSQL service are optional. First run needs internet to install packages. On Linux the native binaries require libxml2.so.2. On systems without that ABI set PGMCP_BIN to a compatible PostgreSQL 17 bin directory. The lab bundles a third-party distribution of PostgreSQL 17.11 via [postgresql-binaries](https://pypi.org/project/postgresql-binaries/17.11.0/). Keep this isolated cluster for approved test data.
 
 Open the project folder in VS Code. Select **Tasks: Run Task** from the command palette and run **01** to prepare the lab, **02** to start the interactive server, **03** to check it and **04** for rehearsal. Task **05** runs the on-stage script, **06** checks the calculation and **07–08** start Ollama clients. You can also run the commands below.
 
@@ -28,7 +28,7 @@ $python = ".\.venv\Scripts\python.exe"
 & $python manage.py verify --database practice_lab
 ```
 
-### Linux
+### Linux (Ubuntu 24.04)
 
 ```bash
 # Terminal 1
