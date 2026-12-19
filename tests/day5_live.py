@@ -1,5 +1,6 @@
 """Real CPU Ollama -> HTTP MCP -> a disposable PostgreSQL lab. No pre-created database or SQL seed. Tests also request a final interpretation."""
 
+import argparse
 import asyncio
 import os
 import subprocess
@@ -139,7 +140,51 @@ def verify_database(cfg, step, proposal, data):
                         ).fetchone() == (True, False)
 
 
-async def rehearse(cfg, port):
+async def audience_questions(client, http):
+    """Also exercise task 07, where the model chooses tools natively."""
+    from decimal import Decimal
+
+    import agent
+
+    class Recorder:
+        tools = client.tools
+
+        def __init__(self):
+            self.queries = []
+
+        async def call(self, name, args):
+            if name not in {"inspect_schema", "query"} or args.get("database") != DB:
+                raise ValueError("Expected a read on the lab database")
+            result = await client.call(name, args)
+            if name == "query":
+                self.queries.append((args["statement"], result["rows"]))
+            return result
+
+    prompts = [
+        (
+            "Use the query tool once on research_lab. Read group_id and n from learning_gains in group_id order. Show the counts. Which group has the most participants?",
+            "learning_gains",
+            [("A", 5), ("B", 5), ("C", 20)],
+        ),
+        (
+            "Use the query tool once on research_lab. From results, show group_id and the average of post_test minus pre_test for each group. Sort by group_id and report the three averages.",
+            "results",
+            [("A", Decimal("22")), ("B", Decimal("7.8")), ("C", Decimal("10"))],
+        ),
+    ]
+    for number, (prompt, relation, expected) in enumerate(prompts, 1):
+        print(f"[Audience {number}] {prompt}", flush=True)
+        recorder = Recorder()
+        await agent.ask(recorder, http, "ollama", MODEL, DB, prompt, "inspect_schema,query")
+        if not recorder.queries:
+            raise ValueError("The free agent did not run a query")
+        statement, rows = recorder.queries[-1]
+        if relation not in statement.lower() or [(g, Decimal(str(v))) for g, v in rows] != expected:
+            raise ValueError("Unexpected free-agent query result")
+        print(f"PASS audience {number} | verified returned rows | review prose separately")
+
+
+async def rehearse(cfg, port, questions=False):
     import agent
     from examples.research_lab.live import run_lesson
 
@@ -149,7 +194,18 @@ async def rehearse(cfg, port):
             client, http, MODEL, DB, pause=False, observer=lambda *args: verify_database(cfg, *args)
         )
 
+        from manage import verify
+
+        verify(cfg, DB)
+        if questions:
+            await audience_questions(client, http)
+
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--questions", action="store_true", help="Also check two questions with the free agent"
+    )
+    args = parser.parse_args()
     with lab() as (cfg, port):
-        asyncio.run(rehearse(cfg, port))
+        asyncio.run(rehearse(cfg, port, args.questions))

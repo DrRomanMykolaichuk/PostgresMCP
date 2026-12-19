@@ -1,6 +1,7 @@
 """Operator-only commands for the isolated workshop cluster."""
 
 import argparse
+import csv
 import json
 import os
 import re
@@ -8,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import time
+from decimal import Decimal
 
 import psycopg
 from psycopg import sql
@@ -169,9 +171,25 @@ def verify(cfg, name):
             "FROM results GROUP BY group_id ORDER BY group_id"
         ).fetchall()
         print("Independent reader query:", rows)
-        if [(g, n, float(v)) for g, n, v in rows if g in ("A", "B")] != [("A", 5, 22.0), ("B", 5, 7.8)]:
+        with (ROOT / "examples/research_lab/scores.csv").open(encoding="utf-8") as fixture:
+            expected = [
+                (int(r["id"]), r["group_id"], int(r["pre_test"]), int(r["post_test"]))
+                for r in csv.DictReader(fixture)
+            ]
+        groups = [g for (g,) in c.execute("SELECT group_id FROM cohorts ORDER BY group_id")]
+        if groups == ["A", "B", "C"]:
+            expected.extend((i, "C", i + 30, i + 40) for i in range(11, 31))
+        elif groups != ["A", "B"]:
+            raise ValueError("Unexpected cohort identifiers")
+        actual = c.execute(
+            "SELECT id, group_id, pre_test, post_test FROM results ORDER BY id"
+        ).fetchall()
+        if actual != expected:
+            raise ValueError("Participant data differ from the workshop fixture")
+        gap = rows[0][2] - rows[1][2]
+        if gap != Decimal("14.2"):
             raise ValueError("Unexpected A/B results")
-        print("PASS | A - B = 14.2 score points")
+        print(f"PASS | A - B = {gap:.1f} score points | verified {len(actual)} synthetic rows")
 
 
 def main():

@@ -119,7 +119,7 @@
       }
     },
     {
-      "label": "06 | Verify A and B independently",
+      "label": "06 | Verify synthetic data and A minus B independently",
       "type": "process",
       "command": "${workspaceFolder}/.venv/bin/python",
       "args": [

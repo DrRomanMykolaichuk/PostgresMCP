@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/day5.yml
       - tests/day5_live.py
+      - agent.py
       - examples/research_lab/live.py
       - examples/research_lab/prompts.py
 
@@ -31,4 +32,4 @@ jobs:
           curl --fail --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:11434/
           docker exec model ollama pull llama3.2:3b > pull.log 2>&1 || { tail -c 500 pull.log; exit 1; }
           docker exec model ollama list
-      - run: python -u -m tests.day5_live
+      - run: python -u -m tests.day5_live --questions
