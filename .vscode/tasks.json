@@ -72,7 +72,7 @@
       }
     },
     {
-      "label": "04 | Rehearse - practice_lab",
+      "label": "04 | Scripted rehearsal without AI - practice_lab",
       "type": "process",
       "command": "${workspaceFolder}/.venv/bin/python",
       "args": [
@@ -96,7 +96,7 @@
       }
     },
     {
-      "label": "05 | Day 5 - step by step",
+      "label": "05 | Scripted fallback without AI - research_lab",
       "type": "process",
       "command": "${workspaceFolder}/.venv/bin/python",
       "args": [
@@ -230,6 +230,149 @@
         "focus": true,
         "clear": true
       }
+    },
+    {
+      "label": "11 | Install Ollama model - llama3.2:3b",
+      "type": "process",
+      "command": "ollama",
+      "args": [
+        "pull",
+        "llama3.2:3b"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true,
+        "clear": true
+      }
+    },
+    {
+      "label": "12 | Test Day 5 with Ollama - disposable lab",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/bin/python",
+      "args": [
+        "-m",
+        "tests.day5_live"
+      ],
+      "windows": {
+        "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true,
+        "clear": true
+      }
+    },
+    {
+      "label": "13 | Live Day 5 with Ollama - research_lab",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/bin/python",
+      "args": [
+        "agent.py",
+        "--day5"
+      ],
+      "windows": {
+        "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true,
+        "clear": true
+      }
+    },
+    {
+      "label": "14 | Live rehearsal with Ollama - practice_lab",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/bin/python",
+      "args": [
+        "agent.py",
+        "--day5",
+        "--database",
+        "practice_lab"
+      ],
+      "windows": {
+        "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true,
+        "clear": true
+      }
+    },
+    {
+      "label": "15 | Allow a fresh database name",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/bin/python",
+      "args": [
+        "manage.py",
+        "allow",
+        "--database",
+        "${input:labName}"
+      ],
+      "windows": {
+        "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true,
+        "clear": true
+      }
+    },
+    {
+      "label": "16 | Live Day 5 with Ollama - choose database",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/bin/python",
+      "args": [
+        "agent.py",
+        "--day5",
+        "--database",
+        "${input:labName}"
+      ],
+      "windows": {
+        "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true,
+        "clear": true
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "labName",
+      "type": "promptString",
+      "description": "Allowed unused lab name, lowercase with underscores",
+      "default": "rehearsal_two"
     }
   ]
 }

@@ -2,7 +2,7 @@
 
 import json
 import time
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from pglast import ast, parse_sql
 from pglast.visitors import Visitor
@@ -26,6 +26,11 @@ class Relations(Visitor):
     def __init__(self):
         self.names = set()
 
+        self.functions = set()
+
+    def visit_FuncCall(self, ancestors, node):
+        self.functions.add(node.funcname[-1].sval)
+
     def visit_RangeVar(self, ancestors, node):
         check(node.schemaname in (None, "public"), "Use public only")
         self.names.add(node.relname)
@@ -43,6 +48,11 @@ def validate_sql(step, statement):
         step.target in tables.names and tables.names <= {"cohorts", "results", "learning_gains"},
         f"Use the intended relation {step.target}",
     )
+    if step.key in {"view", "compare"}:
+        check(
+            {"avg", "count"} <= tables.functions and "results" in tables.names,
+            "Use AVG on the paired score difference and COUNT in the same grouped query on results.",
+        )
     if not read:
         rel = root.view if step.kind == "ViewStmt" else root.relation
         check(rel.relname == step.target, "Unexpected target")
@@ -103,6 +113,12 @@ def request_spec(step, db):
         "SelectStmt": "Return one PostgreSQL SELECT with exactly the columns requested.",
         "Explain": "Return only a SELECT. The server adds EXPLAIN.",
     }[step.kind]
+    if step.key in {"view", "compare"}:
+        hint += " Use COUNT for sample size and AVG applied to the subtraction of the two score columns. Group by group_id. Return plain columns, no JSON functions."
+    if step.key == "gap":
+        hint += (
+            " Subtract two parenthesized scalar subqueries. Do not use joins, CTEs or JSON functions."
+        )
     if step.kind == "CreateStmt":
         context = "The parent table is cohorts with text key group_id." if step.key == "results" else ""
     else:
@@ -237,6 +253,8 @@ async def run_lesson(client, http, model, db, *, pause=True, observer=None):
     info = await client.call("list_databases", {})
     verify(steps[0], db, info)
     gap_args = None
+    evidence = {}
+    interpretation = "Which of A, B and C had the largest mean gain? Report the signed A minus B difference in score points. Describe this sample only."
     for number, step in enumerate(steps, 1):
         prompt = step.prompt
         print(f"\n[{number}/{len(steps)}] {step.key} | {prompt}", flush=True)
@@ -248,19 +266,28 @@ async def run_lesson(client, http, model, db, *, pause=True, observer=None):
         t = time.monotonic()
         fields, system = request_spec(step, db)
         for attempt in range(1, 3):
+            read = step.kind in ("SelectStmt", "Explain")
             try:
                 proposal = await generate(http, model, system, prompt, fields)
                 print("OLLAMA", json.dumps(proposal, ensure_ascii=True), flush=True)
                 tool, args = to_call(step, db, proposal)
+                if read:
+                    data = await client.call(tool, args)
+                    verify(step, db, data)
                 break
-            except ValueError as exc:
+            except (ValueError, InvalidOperation) as exc:
                 if attempt == 2:
                     raise
-                print("Rejected before execution:", str(exc))
-                system += " Correct the prior format error: " + str(exc)[:160]
-        data = await client.call(tool, args)
-        verify(step, db, data)
+                print("Retrying proposal. No write executed:", str(exc))
+                system += " Fix this error: " + str(exc)[:160]
+        if not read:
+            # Never retry a write, especially after rejection, timeout or a lost response.
+            data = await client.call(tool, args)
+            verify(step, db, data)
+        if step.key == "all":
+            evidence["group_id, n, mean_gain"] = data["rows"]
         if step.key == "gap":
+            evidence["A minus B"] = data["rows"][0][0]
             gap_args = args
         if step.kind == "UpdateStmt":
             print("Recheck the earlier model query in a fresh transaction")
@@ -271,6 +298,21 @@ async def run_lesson(client, http, model, db, *, pause=True, observer=None):
             f"PASS {number:02d} {step.key} | {time.monotonic() - t:.1f}s | proposal {attempt}",
             flush=True,
         )
+    print("\n[Interpretation]", interpretation)
+    report = await generate(
+        http,
+        model,
+        "Use these verified MCP results only: "
+        + json.dumps(evidence)
+        + ". For leader use a group letter. For difference copy the numeric value of A minus B without units. Give one short descriptive sentence.",
+        interpretation,
+        {"leader": ["A", "B", "C"], "difference": None, "sentence": None},
+    )
+    print("OLLAMA interpretation", json.dumps(report, ensure_ascii=True))
+    check(
+        report["leader"] == "A" and Decimal(report["difference"]) == Decimal(str(evidence["A minus B"])),
+        "Unverified interpretation. Check model wording against the rows.",
+    )
     print(
-        f"DAY 5 PASS | {len(steps)} prompts | {time.monotonic() - started:.1f}s | descriptive results only"
+        f"DAY 5 PASS | {len(steps)} database prompts + interpretation | {time.monotonic() - started:.1f}s | descriptive results only"
     )

@@ -1,4 +1,4 @@
-"""Real CPU Ollama -> HTTP MCP -> a disposable PostgreSQL lab. No pre-created database or SQL seed."""
+"""Real CPU Ollama -> HTTP MCP -> a disposable PostgreSQL lab. No pre-created database or SQL seed. Tests also request a final interpretation."""
 
 import asyncio
 import os

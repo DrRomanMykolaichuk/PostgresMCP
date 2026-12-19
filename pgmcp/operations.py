@@ -293,6 +293,11 @@ class Operations:
     def create_database(self, database: str) -> dict[str, Any]:
         """Create an allowlisted empty database with public schema grants for the configured roles."""
         cfg = self.cfg
+        with cfg.connection("postgres") as c:
+            if c.execute("SELECT 1 FROM pg_database WHERE datname=%s", (database,)).fetchone():
+                raise ValueError(
+                    "Database already exists. Use inspect_schema or transaction for tables."
+                )
         create = sql.SQL("CREATE DATABASE {} OWNER {}").format(ident(database), cfg.role("developer"))
         self.approve(
             "create_database",

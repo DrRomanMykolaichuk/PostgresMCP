@@ -150,8 +150,14 @@ def test_vscode_task_targets():
     from pgmcp.config import ROOT
 
     tasks = json.loads((ROOT / ".vscode/tasks.json").read_text())["tasks"]
-    assert len(tasks) == 10
+    assert len(tasks) == 16
     for task in tasks:
-        assert (ROOT / task["args"][0]).is_file()
+        if task["command"] == "ollama":
+            assert task["args"] == ["pull", "llama3.2:3b"]
+            continue
+        if task["args"][0] == "-m":
+            assert (ROOT / (task["args"][1].replace(".", "/") + ".py")).is_file()
+        else:
+            assert (ROOT / task["args"][0]).is_file()
         assert task["type"] == "process"
         assert "windows" in task
