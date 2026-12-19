@@ -28,6 +28,23 @@ ruff format --check .
 
 On 19 December 2026 the Linux x86-64 run with Python 3.12 and PostgreSQL 17.11 passed **40 tests**. The package consistency and Ruff checks also passed. A separate terminal rehearsal started the server and agent as separate processes. A test harness entered the ten approval codes for a disposable extended lab. The observed A − B sequence was **14.2 → 14.2 → 12.2 → 14.2**. The independent check read A = 22.0, B = 7.8 and C = 10.0 from 5, 5 and 20 synthetic records.
 
-The provider tests simulate model replies. They do not establish live tool selection quality, provider availability or inference time. Windows x64 wheel availability was checked separately. Windows execution, the VS Code GUI, Docker Compose and live model inference were outside the local Linux run. Check [GitHub Actions](https://github.com/DrRomanMykolaichuk/PostgresMCP/actions) for independent CI results. Run the live provider check in [the Day 5 guide](DAY5-UK.md) before teaching.
+## GitHub-hosted verification
 
-No security certification, production workload test or backup recovery guarantee is implied.
+At [2e4876f](https://github.com/DrRomanMykolaichuk/PostgresMCP/commit/2e4876f9d6f8e3ea7c2fa0df6510b9ebd6596d54) the following checks ran on disposable hosts.
+
+| Evidence | Observed result |
+|---|---|
+| [Native Windows](https://github.com/DrRomanMykolaichuk/PostgresMCP/actions/runs/50464896226/job/155712602187) | 40 tests passed on the windows-2025-vs2026 image without Docker. |
+| [Native Ubuntu](https://github.com/DrRomanMykolaichuk/PostgresMCP/actions/runs/50464896226/job/155712602070) | 40 tests passed on Ubuntu 24.04 without Docker. |
+| [Compose](https://github.com/DrRomanMykolaichuk/PostgresMCP/actions/runs/50464896226/job/155712602277) | PostgreSQL 17.11 started. All four service accounts connected and the cluster stopped. |
+| [Live Ollama](https://github.com/DrRomanMykolaichuk/PostgresMCP/actions/runs/50464896106/job/155712601622) | Llama 3.2 3B (model ID a80c4f17acd5) requested query. The reader MCP server returned A, 5, 22.0 and B, 5, 7.8. The model repeated both correctly. |
+
+The separate Ollama check exposes one read tool and supplies a specific SQL statement. It verifies the tool request, real MCP call and returned values. It does not measure independent SQL generation or model reliability across prompts. The standard tests simulate provider responses, including Groq. A real Groq call, an interactive VS Code GUI rehearsal and model-generated administrative changes were not tested. Automated tests and the two-process terminal rehearsal exercised the database changes separately.
+
+To repeat the live check, start Ollama, pull llama3.2:3b, install the project requirements and run the following from the project root. The check starts its own temporary cluster, seeds only synthetic data and shuts the cluster down at the end. The standard 40 tests do not require the model.
+
+```bash
+python -m tests.live_model
+```
+
+The [live workflow](https://github.com/DrRomanMykolaichuk/PostgresMCP/actions/workflows/ollama.yml) can also be run manually. For a presentation, run the preflight in [the Day 5 guide](DAY5-UK.md) on the actual laptop. No security certification, production workload test or backup recovery guarantee is implied.

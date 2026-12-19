@@ -62,8 +62,10 @@ $python = ".\.venv\Scripts\python.exe"
 ```powershell
 ollama pull llama3.2:3b
 ollama list
-& $python agent.py --database practice_lab --focus query --ask "Use query on practice_lab. Run SELECT * FROM learning_gains ORDER BY group_id. Report the observed rows."
+& $python agent.py --database practice_lab --focus query --ask "Use the query tool once. The database is practice_lab. Execute exactly this SQL: SELECT group_id, n, mean_gain FROM learning_gains ORDER BY group_id. Report both rows and stop."
 ```
+
+Для повної перевірки перед заняттям можна також запустити `& $python -m tests.live_model`. Ця команда використовує тимчасову базу, окремий MCP-сервер і локальну Ollama. Вона не змінює `practice_lab` або `research_lab` у вашому основному кластері. [Результати перевірок на GitHub](TESTING.md).
 
 Шукайте три окремі події — `AI tool request`, `MCP tools/call` та повернуті `rows`. Фраза `NO MCP CALL` означає, що модель не викликала інструмент. Можна вказати іншу встановлену модель з підтримкою tools через `--model`.
 
