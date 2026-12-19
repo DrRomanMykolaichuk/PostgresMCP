@@ -209,7 +209,7 @@ def test_series_source_and_limits_before_call():
 
 
 def test_series_parameters_are_bounded():
-    proposal = dict(group_id="C", first_id="11", last_id="30", pre_offset="30", post_offset="40")
+    proposal = dict(group_id="C", first_id=11, last_id=30, pre_offset=30, post_offset=40)
     for key in proposal:
         with pytest.raises(ValueError):
             to_call(STEPS["twenty"], DB, {**proposal, key: "9999"})

@@ -161,7 +161,13 @@ def request_spec(step, db):
         }, "Extract the filename with extension and the bare target table name."
     if step.key == "twenty":
         return (
-            dict.fromkeys(["group_id", "first_id", "last_id", "pre_offset", "post_offset"]),
+            {
+                "group_id": list("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+                "first_id": int,
+                "last_id": int,
+                "pre_offset": int,
+                "post_offset": int,
+            },
             "Extract the group letter, the inclusive first and last IDs, and the two amounts added to each ID for pre and post scores. Write the numbers as digits only.",
         )
     hint = {
@@ -190,7 +196,10 @@ def request_spec(step, db):
 
 
 async def generate(http, model, system, prompt, fields):
-    props = {k: {"type": "string", **({"enum": v} if v else {})} for k, v in fields.items()}
+    props = {
+        k: {"type": "integer"} if v is int else {"type": "string", **({"enum": v} if v else {})}
+        for k, v in fields.items()
+    }
     schema = {
         "type": "object",
         "properties": props,
@@ -218,14 +227,18 @@ async def generate(http, model, system, prompt, fields):
     check(response.get("done_reason") != "length", "Ollama truncated the response")
     proposal = json.loads(response["message"]["content"])
     check(
-        isinstance(proposal, dict)
-        and proposal.keys() == fields.keys()
-        and all(
-            isinstance(v, str) and v.strip() and (not fields[k] or v in fields[k])
-            for k, v in proposal.items()
-        ),
-        "Unexpected model response",
+        isinstance(proposal, dict) and proposal.keys() == fields.keys(),
+        "Missing or extra fields in Ollama response",
     )
+    for key, rule in fields.items():
+        value = proposal[key]
+        if rule is int:
+            check(type(value) is int, f"Expected an integer for {key}")
+        else:
+            check(
+                isinstance(value, str) and value.strip() and (not rule or value in rule),
+                f"Expected valid nonempty text for {key}",
+            )
     return proposal
 
 
