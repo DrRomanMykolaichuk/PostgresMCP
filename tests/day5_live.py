@@ -190,15 +190,24 @@ async def rehearse(cfg, port, questions=False):
 
     async with agent.connect(port) as session, httpx.AsyncClient(timeout=180, trust_env=False) as http:
         client = agent.Client(session, (await session.list_tools()).tools)
-        await run_lesson(
-            client, http, MODEL, DB, pause=False, observer=lambda *args: verify_database(cfg, *args)
-        )
-
         from manage import verify
 
-        verify(cfg, DB)
-        if questions:
-            await audience_questions(client, http)
+        complete = False
+
+        def observe(step, proposal, data):
+            nonlocal complete
+            verify_database(cfg, step, proposal, data)
+            complete = step.key == "plan"
+
+        try:
+            await run_lesson(client, http, MODEL, DB, pause=False, observer=observe)
+        finally:
+            # Even if the explanation is rejected, verify completed data and exercise the read-only client.
+            # The original failure still fails the workflow.
+            if complete:
+                verify(cfg, DB)
+                if questions:
+                    await audience_questions(client, http)
 
 
 if __name__ == "__main__":

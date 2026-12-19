@@ -207,7 +207,11 @@ def request_spec(step, db):
 
 async def generate(http, model, system, prompt, fields):
     props = {
-        k: {"type": "integer"} if v is int else {"type": "string", **({"enum": v} if v else {})}
+        k: {"type": "integer"}
+        if v is int
+        else {"type": "number"}
+        if v is float
+        else {"type": "string", **({"enum": v} if v else {})}
         for k, v in fields.items()
     }
     schema = {
@@ -244,6 +248,11 @@ async def generate(http, model, system, prompt, fields):
         value = proposal[key]
         if rule is int:
             check(type(value) is int, f"Expected an integer for {key}")
+        elif rule is float:
+            check(
+                type(value) in (int, float) and Decimal(str(value)).is_finite(),
+                f"Expected a number for {key}",
+            )
         else:
             check(
                 isinstance(value, str) and value.strip() and (not rule or value in rule),
@@ -367,6 +376,7 @@ async def interpret(http, model, prompt, evidence):
         f"group {g} = {v.normalize():f}" for g, v in gains
     )
     facts += f". The measured difference A minus B is {difference.normalize():f} points."
+    facts += " Recorded difference: " + json.dumps({"difference": float(difference)})
     print("MCP evidence for interpretation |", facts)
     system = (
         "Explain the verified measurements. "
@@ -380,11 +390,11 @@ async def interpret(http, model, prompt, evidence):
                 model,
                 system,
                 prompt,
-                {"leader": [g for g, _ in gains], "difference": None, "sentence": None},
+                {"leader": [g for g, _ in gains], "difference": float, "sentence": None},
             )
             print("OLLAMA interpretation", json.dumps(report, ensure_ascii=True))
             check(
-                report["leader"] == gains[0][0] and Decimal(report["difference"]) == difference,
+                report["leader"] == gains[0][0] and Decimal(str(report["difference"])) == difference,
                 "Unverified interpretation. Check model wording against the rows.",
             )
             return
@@ -392,7 +402,10 @@ async def interpret(http, model, prompt, evidence):
             if attempt:
                 raise
             print("Rejected interpretation. Retrying only the explanation.")
-            system += " Use the highest mean, and keep the sign of the observed difference. Do not reverse the subtraction."
+            direction = "positive" if difference > 0 else "negative" if difference < 0 else "zero"
+            system += (
+                f" Copy the {direction} number in the recorded JSON field without recalculating it."
+            )
 
 
 async def run_lesson(client, http, model, db, *, pause=True, observer=None):
@@ -406,7 +419,7 @@ async def run_lesson(client, http, model, db, *, pause=True, observer=None):
     verify(steps[0], db, info)
     gap_args = None
     evidence = {}
-    interpretation = "Which of A, B and C had the largest mean gain? Report the signed A minus B difference in score points. Describe this sample only."
+    interpretation = "Which of A, B and C had the largest mean gain? Report the measured gap in score points for A relative to B. Describe this sample only."
     for number, step in enumerate(steps, 1):
         prompt = step.prompt
         print(f"\n[{number}/{len(steps)}] {step.key} | {prompt}", flush=True)
