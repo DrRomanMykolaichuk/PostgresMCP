@@ -2,7 +2,7 @@
 
 Control PostgreSQL through a local MCP server. Inspect schemas, create databases, run SQL, import CSV or JSON, review transactions, manage roles and restore a backup. An independent terminal agent works with Ollama or Groq. The model never needs a database password.
 
-**[Інструкція для VS Code і сценарій Day 5 українською](docs/DAY5-UK.md)** · [Протокол запитів і відповідей](docs/DAY5-TRACE.md) · [Operator guide](docs/OPERATIONS.md) · [Test scope](docs/TESTING.md)
+**[Day 5 у вільному чаті](docs/DAY5-FREE-UK.md)** · [Керована демонстрація](docs/DAY5-UK.md) · [Протокол вільного чату](docs/DAY5-FREE-TRACE.md) · [Operator guide](docs/OPERATIONS.md) · [Test scope](docs/TESTING.md)
 
 ## From a fresh clone to a running lab
 
@@ -14,16 +14,22 @@ Open the project folder in VS Code. Choose **Terminal → Run Task…** for each
 
 | Goal | VS Code tasks |
 |---|---|
-| Preflight with a disposable database | **01** prepare Python and PostgreSQL → **11** pull Llama 3.2 3B → **12** run the live test |
+| Free chat with a fresh target | **01** prepare → **11** pull Llama 3.2 3B → **18** test on a disposable cluster → **02** administrator → **03** check targets → **17** type requests → **06** verify |
+| Repeat free chat | **15** allow a new name, restart **02**, choose the name in **19** and verify it in **20**. |
+| Guided preflight with a disposable database | **01** prepare Python and PostgreSQL → **11** pull Llama 3.2 3B → **12** run the live test |
 | Teach from an empty database | **02** keep the administrator server open → **03** check targets → **13** live guided session → **06** verify |
 | Rehearse with operator approval | Use **14** in place of 13 for a fresh practice_lab. |
 | Repeat using another name | **15** allow a name, restart 02, then **16** choose that name. |
 | Ask independent questions | **07** offers read tools. **08** exposes all tools in the active server mode. |
 | Fallback without a model | **04** and **05** run the scripted exercise only. |
 
-The **guided** client puts a natural-language prompt on screen. Press Enter to send it or rephrase the same task. Ollama generates SQL and arguments using structured output. The lesson constrains operations and selects the transaction policy. For the 20-row batch, the model extracts five parameters and the client builds the INSERT. The operator approves writes at the server. The **free** agent uses native model tool calls. The **scripted** fallback has no inference. See [observed behavior, failures and limitations](docs/TESTING.md).
+For **free chat** start task **17** and type one request per turn. For example, ask “Which databases are available to me, and which already exist?” followed by “Create a new database named research_lab.” The client asks Ollama to choose a supported tool from the live MCP inventory and then to supply its arguments. The database is pinned to the launch target. Ollama proposes SQL and transaction decisions. For integer ranges, the client compiles a bounded insert from model-provided parameters. For previews, it can append a returning clause. Confirm each write separately on the server. There is no lesson state machine or automatic write replay. Your existing database is accessible in this mode, so always check the target before approving changes.
 
-Task 12 starts a fresh temporary cluster, a real MCP HTTP service and a live model client. A test operator approves only lab operations inside that process. It never grants automated approval to the interactive server. To repeat from the project venv, run `python -m tests.day5_live`. Append `--questions` to test two audience questions in free mode as well. The manual commands below assume you already ran `ollama pull llama3.2:3b` once.
+Run `python -m tests.free_live` to reproduce the isolated test. For the actual conversation, start `python server.py --mode administrator` in one terminal and `python agent.py --free --model llama3.2:3b` in another, using the project virtual environment. Add `--database my_lab` to the agent for another allowlisted database. Use `/tools`, `/reset` or `/quit`. See the [free chat guide](docs/DAY5-FREE-UK.md) and [observed prompts and SQL](docs/DAY5-FREE-TRACE.md).
+
+The **guided** client puts a natural-language prompt on screen. Press Enter to send it or rephrase the same task. Ollama generates SQL and arguments using structured output. The lesson constrains operations and selects the transaction policy. For the 20-row batch, the model extracts five parameters and the client builds the INSERT. The operator approves writes at the server. Tasks **07–08** use the provider's native tool calling interface. The **scripted** fallback has no inference. See [observed behavior, failures and limitations](docs/TESTING.md).
+
+Task 12 starts a fresh temporary cluster, a real MCP HTTP service and a live model client. A test operator approves only lab operations inside that process. It never grants automated approval to the interactive server. To repeat from the project venv, run `python -m tests.day5_live`. Append `--questions` to test two audience questions in free mode as well. The following manual examples demonstrate guided practice. They assume you already ran `ollama pull llama3.2:3b` once.
 
 ### PowerShell
 
@@ -60,7 +66,7 @@ python3.12 prepare.py
 
 Review each change in the **server terminal**. Type its four-digit code there or press Enter to deny. The live lab requires Ollama with `llama3.2:3b` installed. It checks ten synthetic scores, rolls back an update, commits it, restores the original data, adds 20 records for C, grants a reviewer read access and checks a query plan. With no model, replace `--day5` with `--demo --extended`. Every run needs a fresh database name. Keep `research_lab` for the live session.
 
-## Free-form questions
+## Native provider tool calling (tasks 07 and 08)
 
 With Ollama running and a tool-capable model installed, run these commands after rehearsal. Here and below `python` is the interpreter in `.venv`.
 
