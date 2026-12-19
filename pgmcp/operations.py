@@ -69,8 +69,11 @@ def operation(mode="reader"):
                 if fun.__name__ != "list_databases":
                     self.cfg.check(db)
                 value = fun(self, *args, **kwargs)
+                output = json.loads(json.dumps(value, default=normalized, allow_nan=False))
                 state = "ok"
-                return json.loads(json.dumps(value, default=normalized, allow_nan=False))
+                if fun.__name__ == "transaction":
+                    state = "committed" if output["committed"] else "rolled_back"
+                return output
             except psycopg.Error as exc:
                 state = "database_error"
                 raise ToolError(
@@ -140,7 +143,12 @@ class Operations:
 
     def approve(self, action, database, **details):
         with self.lock:
-            if not self.confirm(dict(action=action, database=database, **details)):
+            t = time.monotonic()
+            accepted = self.confirm(dict(action=action, database=database, **details))
+            audit(
+                action, self.mode, database, "approved" if accepted else "denied", time.monotonic() - t
+            )
+            if not accepted:
                 raise PermissionError("Operator denied this operation")
 
     @operation()
@@ -223,7 +231,16 @@ class Operations:
         modes = [classify(s) for s in statements]
         level = "developer" if "developer" in modes else "editor"
         self.require(level)
-        self.approve("transaction", database, sql=statements, commit=commit, as_role=level)
+        self.approve(
+            "transaction",
+            database,
+            sql=statements,
+            commit=commit,
+            as_role=level,
+            effect="Persist the batch"
+            if commit
+            else "Execute and roll back. Sequence counters may advance.",
+        )
         with self.cfg.connection(database, level) as c:
             reports = [result(c.execute(s)) for s in statements]
             if not commit:
@@ -294,21 +311,51 @@ class Operations:
                     )
                 )
                 c.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
-                for mode, priv in (("reader", "SELECT"), ("editor", "SELECT, INSERT, UPDATE, DELETE")):
-                    c.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(cfg.role(mode)))
-                    c.execute(
-                        sql.SQL(
-                            "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT {} ON TABLES TO {}"
-                        ).format(sql.SQL(priv), cfg.role(mode))
-                    )
-                c.execute(
-                    sql.SQL(
-                        "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE ON SEQUENCES TO {}"
-                    ).format(cfg.role("editor"))
-                )
+                for stmt in self.schema_grants("public"):
+                    c.execute(stmt)
         except psycopg.Error:
             raise ValueError("Database created, grants failed. Inspect it before continuing.") from None
         return {"created": database}
+
+    def schema_grants(self, schema):
+        namespace = ident(schema)
+        if schema == "information_schema":
+            raise ValueError("System schemas cannot be shared")
+        commands = []
+        for mode, allowed in (("reader", "SELECT"), ("editor", "SELECT,INSERT,UPDATE,DELETE")):
+            role = self.cfg.role(mode)
+            commands.extend(
+                [
+                    sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(namespace, role),
+                    sql.SQL("GRANT {} ON ALL TABLES IN SCHEMA {} TO {}").format(
+                        sql.SQL(allowed), namespace, role
+                    ),
+                    sql.SQL("ALTER DEFAULT PRIVILEGES IN SCHEMA {} GRANT {} ON TABLES TO {}").format(
+                        namespace, sql.SQL(allowed), role
+                    ),
+                ]
+            )
+        commands.extend(
+            [
+                sql.SQL("GRANT USAGE ON ALL SEQUENCES IN SCHEMA {} TO {}").format(
+                    namespace, self.cfg.role("editor")
+                ),
+                sql.SQL("ALTER DEFAULT PRIVILEGES IN SCHEMA {} GRANT USAGE ON SEQUENCES TO {}").format(
+                    namespace, self.cfg.role("editor")
+                ),
+            ]
+        )
+        return commands
+
+    @operation("administrator")
+    def share_schema(self, database: str, schema: str) -> dict[str, Any]:
+        """Grant configured reader SELECT and editor CRUD for an existing developer-owned schema."""
+        commands = self.schema_grants(schema)
+        self.approve("share_schema", database, sql=[s.as_string() for s in commands])
+        with self.cfg.connection(database, "developer") as c:
+            for stmt in commands:
+                c.execute(stmt)
+        return {"shared": schema}
 
     @operation("administrator")
     def drop_database(self, database: str) -> dict[str, Any]:

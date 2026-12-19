@@ -101,7 +101,7 @@ def test_http_demo_and_backup(live, cluster):
     async def run():
         async with agent.connect(port) as session:
             client = agent.Client(session, (await session.list_tools()).tools)
-            assert len(client.tools) == 14
+            assert len(client.tools) == 15
             await demo(client.call, "research_lab", extended=True)
             with pytest.raises(ValueError, match="unused"):
                 await demo(client.call, "research_lab")
@@ -131,7 +131,7 @@ def test_http_demo_and_backup(live, cluster):
 
 def test_modes_and_denial(cluster):
     cfg, home = cluster
-    for mode, expected in [("reader", 5), ("editor", 8), ("developer", 9), ("administrator", 14)]:
+    for mode, expected in [("reader", 5), ("editor", 8), ("developer", 9), ("administrator", 15)]:
         tools = asyncio.run(server.build(cfg, mode).list_tools())
         assert len(tools) == expected
     admin = Operations(cfg, "administrator", lambda _: False)
@@ -227,3 +227,81 @@ def test_stdio_reader(cluster):
             assert data.structuredContent["mode"] == "reader"
 
     asyncio.run(run())
+
+
+def test_custom_schema_and_access(cluster):
+    cfg, home = cluster
+    manage("allow", "--database", "team_lab")
+    ops = Operations(Config.load(), "administrator", lambda _: True)
+    ops.create_database("team_lab")
+    try:
+        ops.transaction(
+            "team_lab", ["CREATE SCHEMA app", "CREATE TABLE app.books (id serial, title text)"], True
+        )
+        with pytest.raises(ToolError):
+            ops.query("team_lab", "SELECT * FROM app.books")
+        ops.share_schema("team_lab", "app")
+        ops.transaction("team_lab", ["INSERT INTO app.books (title) VALUES ('test')"], True)
+        assert ops.query("team_lab", "SELECT * FROM app.books")["rows"] == [[1, "test"]]
+        assert ops.inspect_schema("team_lab", "app")["columns"]["rows"]
+    finally:
+        ops.drop_database("team_lab")
+
+
+def test_agent_to_postgres(live, cluster):
+    """Only the model is simulated. Its tool requests traverse HTTP MCP to real PostgreSQL."""
+    port, pending = live
+    db = "agent_lab"
+    cfg, home = cluster
+    # Give only the test server a disposable extra target.
+    cfg.databases.append(db)
+
+    def response(req):
+        body = json.loads(req.content)
+        returned = [json.loads(m["content"]) for m in body["messages"] if m["role"] == "tool"]
+        steps = [
+            ("create_database", {"database": db}),
+            (
+                "transaction",
+                {
+                    "database": db,
+                    "commit": True,
+                    "statements": [
+                        "CREATE TABLE answers (id integer primary key)",
+                        "INSERT INTO answers VALUES (42)",
+                    ],
+                },
+            ),
+            ("query", {"database": db, "statement": "SELECT id FROM answers"}),
+        ]
+        if len(returned) < 3:
+            name, params = steps[len(returned)]
+            message = {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "id": "req" + str(len(returned)),
+                        "type": "function",
+                        "function": {"name": name, "arguments": json.dumps(params)},
+                    }
+                ],
+            }
+        else:
+            assert returned[-1]["rows"] == [[42]]
+            message = {"role": "assistant", "content": "42"}
+        return httpx.Response(200, json={"choices": [{"message": message}]})
+
+    async def run():
+        async with (
+            agent.connect(port) as session,
+            httpx.AsyncClient(transport=httpx.MockTransport(response)) as http,
+        ):
+            client = agent.Client(session, (await session.list_tools()).tools)
+            assert await agent.ask(client, http, "ollama", "mock", db, "Store then read 42") == 3
+            assert len(pending) == 2
+            await client.call("drop_database", {"database": db})
+
+    try:
+        asyncio.run(run())
+    finally:
+        cfg.databases.remove(db)

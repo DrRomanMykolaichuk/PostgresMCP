@@ -90,8 +90,10 @@ def main():
     if args.transport == "stdio" and args.mode != "reader":
         p.error("stdio is reader-only. For changes use an interactive HTTP server.")
     cfg = Config.load()
-    with cfg.connection("postgres") as c:
-        c.execute("SELECT 1")
+    for mode in MODES[: MODES.index(args.mode) + 1]:
+        with cfg.connection("postgres", mode) as c:
+            if c.execute("SELECT rolsuper FROM pg_roles WHERE rolname=current_user").fetchone()[0]:
+                p.error("Refusing a PostgreSQL superuser. Configure dedicated roles.")
     mcp = build(cfg, args.mode)
     if args.transport == "stdio":
         mcp.run(transport="stdio")

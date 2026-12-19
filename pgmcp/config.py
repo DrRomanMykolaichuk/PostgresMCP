@@ -6,7 +6,7 @@ import json
 import os
 import re
 import secrets
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import psycopg
@@ -46,7 +46,7 @@ class Config:
     host: str
     port: int
     databases: list[str]
-    accounts: dict[str, list[str]]
+    accounts: dict[str, list[str]] = field(repr=False)
     backend: str = "external"
     sslmode: str = "prefer"
 

@@ -109,3 +109,49 @@ def test_model_protocol(provider, monkeypatch):
 
     asyncio.run(scenario())
     assert len(seen) == 2
+
+
+def test_no_silent_model_target_change():
+    class Fake:
+        tools = {"drop_database": Tool(name="drop_database", inputSchema={"type": "object"})}
+
+        async def call(self, name, args):
+            pytest.fail("Must not call MCP for the wrong database")
+
+    def respond(req):
+        msg = {
+            "role": "assistant",
+            "tool_calls": [
+                {
+                    "id": "q",
+                    "type": "function",
+                    "function": {"name": "drop_database", "arguments": '{"database":"other_lab"}'},
+                }
+            ],
+        }
+        return httpx.Response(200, json={"choices": [{"message": msg}]})
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            with pytest.raises(ValueError, match="change of database"):
+                await ask(Fake(), http, "ollama", "test", "practice_lab", "check")
+
+    asyncio.run(scenario())
+
+
+def test_confirm_needs_interactive_operator(monkeypatch):
+    import server
+
+    monkeypatch.setattr(server.sys.stdin, "isatty", lambda: False)
+    assert not server.confirm({"action": "test"})
+
+
+def test_vscode_task_targets():
+    from pgmcp.config import ROOT
+
+    tasks = json.loads((ROOT / ".vscode/tasks.json").read_text())["tasks"]
+    assert len(tasks) == 10
+    for task in tasks:
+        assert (ROOT / task["args"][0]).is_file()
+        assert task["type"] == "process"
+        assert "windows" in task

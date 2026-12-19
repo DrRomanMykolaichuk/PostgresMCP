@@ -1,6 +1,7 @@
 """Operator-only commands for the isolated workshop cluster."""
 
 import argparse
+import json
 import shutil
 import socket
 import subprocess
@@ -9,7 +10,7 @@ import time
 import psycopg
 from psycopg import sql
 
-from pgmcp.config import HOME, MODES, ROOT, Config, executable, private, secret
+from pgmcp.config import HOME, MODES, ROOT, SYSTEM_DBS, Config, executable, ident, private, secret
 
 DATA = HOME / "data"
 
@@ -156,7 +157,9 @@ def verify(cfg, name):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["setup", "start", "stop", "status", "verify", "init-files"])
+    p.add_argument(
+        "action", choices=["setup", "start", "stop", "status", "verify", "init-files", "allow"]
+    )
     p.add_argument("--port", type=int, default=55432)
     p.add_argument("--docker", action="store_true")
     p.add_argument("--database", default="research_lab")
@@ -168,6 +171,17 @@ def main():
         cfg = configure(args.port, args.docker)
     else:
         cfg = Config.load()
+    if args.action == "allow":
+        ident(args.database)
+        if args.database in SYSTEM_DBS:
+            raise ValueError("System databases cannot be exposed")
+        if args.database not in cfg.databases:
+            cfg.databases.append(args.database)
+            path = HOME / ("db-" + secret() + ".json")
+            private(path, json.dumps(vars(cfg), indent=2))
+            path.replace(HOME / "db.json")
+        print("Allowed:", args.database, "| Restart the MCP server to reload")
+        return
     if args.action in ("setup", "start"):
         start(cfg)
     if args.action == "stop":
