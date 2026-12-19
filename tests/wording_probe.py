@@ -26,28 +26,17 @@ async def main():
         }
         for i, user in enumerate(
             [
-                "Add two rows to cohorts. The group_id values are A and B. Save both together.",
-                "Create a view named learning_gains. For each group in results return group_id, the count as n, and the average of post_test minus pre_test as mean_gain.",
-                "Save a new view named learning_gains in the database. Use the results table and group by group_id. Output group_id, row count named n and average of post_test minus pre_test named mean_gain.",
-                "Insert the following range into results in one step. Use generate_series as a table source in the FROM clause from 11 to 30 with an alias i. Read i, the letter C, i plus 30 and i plus 40 for the four columns in order.",
-                "Insert 20 generated rows in the results table for group C only. Generate the integer column i from 11 to 30 inclusive with generate_series in the FROM clause. Set id to i, group_id to C, pre_test to i plus 30 and post_test to i plus 40.",
-                "Add group C participants with ids 11 through 20 to the results table. Use group_id C. For each id use the id plus 30 as pre_test and the id plus 40 as post_test.",
-                "Add group C participants with ids 21 through 30 to the results table. Use group_id C. For each id use the id plus 30 as pre_test and the id plus 40 as post_test.",
-                PROMPTS[9],
-                PROMPTS[15],
-                PROMPTS[18],
-                PROMPTS[19],
-                PROMPTS[21],
-                "What is the difference in mean_gain between group_id A and group_id B in learning_gains? Compute A minus B as one number using separate scalar subqueries.",
-                "Read the learning_gains view. Show the columns group_id and mean_gain for all rows, sorted by mean_gain from largest to smallest.",
-                "Show the group_id and the count n for every row in the learning_gains view. Sort by group_id.",
-                "Покажи таблиці, стовпці та зовнішні ключі в схемі public.",
-                "Покажи стовпці group_id, n і mean_gain з представлення learning_gains. Відсортуй за group_id.",
-                "Скільки всього записів у таблиці results?",
+                PROMPTS[14],
+                "Insert a series of new rows into the results table. The first id is 11, the last id is 30. Use group_id C. The pre_test offset is 30 and the post_test offset is 40.",
+                "Insert new rows into results for group C with consecutive ids 11 to 30. Add an offset of 30 to each id for pre_test and 40 for post_test.",
+                "Add synthetic rows to the results table for group C. Use consecutive ids. First id 11, last id 30, pre_test offset 30, post_test offset 40.",
+                "Insert a series of 20 new rows into the results table. Use consecutive ids 11 through 30. Use group_id C, pre_test equal to id plus 30, post_test equal to id plus 40.",
+                "Generate a series in results for group C. For each id from 11 to 30 set pre_test to id plus 30 and post_test to id plus 40.",
+                "Додай у results серію рядків з id від 11 до 30. Значення group_id C. Бал pre_test дорівнює id плюс 30, post_test дорівнює id плюс 40.",
             ],
             1,
         ):
-            if i >= 4:
+            if i >= 1:
                 chat.schema["learning_gains"] = ["group_id", "n", "mean_gain"]
             print("PROMPT", i, user)
             try:
