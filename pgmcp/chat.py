@@ -48,6 +48,31 @@ class ToolConflict(ValueError):
         super().__init__("SQL and requested tool disagree")
 
 
+async def model_completion(http, groq, payload):
+    if not groq:
+        response = await http.post("http://127.0.0.1:11434/api/chat", json=payload)
+        response.raise_for_status()
+        return response.json()
+    url, headers = groq
+    messages = [dict(message) for message in payload["messages"]]
+    request = dict(
+        model=payload["model"],
+        messages=messages,
+        temperature=0,
+        max_completion_tokens=payload["options"]["num_predict"],
+    )
+    if "format" in payload:
+        messages[0]["content"] += "\nReturn one JSON object matching this schema: " + json.dumps(
+            payload["format"]
+        )
+        request["response_format"] = {"type": "json_object"}
+    response = await http.post(url, headers=headers, json=request)
+    if response.is_error:
+        raise ValueError(f"Groq HTTP {response.status_code}. Check GROQ_MODEL, API key and quota.")
+    choice = response.json()["choices"][0]
+    return {"message": choice["message"], "done_reason": choice.get("finish_reason")}
+
+
 class Chat:
     def __init__(self, client, http, model, database, focus=None, *, groq=None):
         self.groq = groq
@@ -66,28 +91,7 @@ class Chat:
         self.last_answer = None
 
     async def complete(self, payload):
-        if not self.groq:
-            response = await self.http.post("http://127.0.0.1:11434/api/chat", json=payload)
-            response.raise_for_status()
-            return response.json()
-        url, headers = self.groq
-        messages = [dict(message) for message in payload["messages"]]
-        request = dict(
-            model=self.model,
-            messages=messages,
-            temperature=0,
-            max_completion_tokens=payload["options"]["num_predict"],
-        )
-        if "format" in payload:
-            messages[0]["content"] += "\nReturn one JSON object matching this schema: " + json.dumps(
-                payload["format"]
-            )
-            request["response_format"] = {"type": "json_object"}
-        response = await self.http.post(url, headers=headers, json=request)
-        if response.is_error:
-            raise ValueError(f"Groq HTTP {response.status_code}. Check GROQ_MODEL, API key and quota.")
-        choice = response.json()["choices"][0]
-        return {"message": choice["message"], "done_reason": choice.get("finish_reason")}
+        return await model_completion(self.http, self.groq, payload)
 
     async def generate(self, prompt, system, fields):
         properties = {}

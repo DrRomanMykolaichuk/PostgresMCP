@@ -262,6 +262,68 @@
         font-size: 15px;
       }
     }
+
+    #toolList {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    #toolList details {
+      border: 1px solid #dbe3ea;
+      border-radius: 10px;
+      padding: 12px;
+      min-width: 0;
+    }
+    #toolList summary {
+      margin: 0;
+      font-weight: 650;
+    }
+    #toolList small {
+      display: block;
+      margin-top: 4px;
+    }
+    #toolList .enabled {
+      color: #007266;
+    }
+    #toolList p {
+      margin: 8px 0;
+      font-size: 14px;
+    }
+    #panels > section {
+      margin-bottom: 14px;
+    }
+    #conversation {
+      max-height: 42vh;
+      overflow: auto;
+    }
+    #conversation article {
+      margin: 10px 0;
+      padding: 12px 16px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: #edf3fb;
+      border-radius: 12px;
+    }
+    #conversation article.assistant {
+      background: #e6f6f2;
+    }
+    #conversation small {
+      display: block;
+      margin-bottom: 6px;
+    }
+    textarea {
+      font: inherit;
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #91abba;
+      border-radius: 9px;
+      resize: vertical;
+      margin: 10px 0;
+    }
+    [hidden] {
+      display: none !important;
+    }
   </style>
   <header>
     <strong>PostgresMCP</strong><small>DAY 05 / LIVE LAB</small
@@ -297,16 +359,60 @@
           id="refreshModels"
           style="padding: 4px 9px; font-size: 13px; margin-top: 6px"
         >
-          ↻ Refresh models
+          ↻ Refresh models</button
+        ><button
+          id="showChat"
+          class="primary"
+          style="padding: 4px 9px; font-size: 13px"
+          aria-expanded="false"
+        >
+          Free chat
         </button>
       </div>
       <div>
         <label>02 &nbsp; MCP SERVER →</label><b id="mcp"></b
         ><span id="tools"></span>
+        <div class="row" style="margin-top: 10px; flex-wrap: wrap">
+          <button id="showTools" aria-expanded="false">View tools</button>
+        </div>
       </div>
       <div>
         <label>03 &nbsp; POSTGRESQL</label><b id="pg"></b><span id="db"></span>
       </div>
+    </div>
+    <div id="panels">
+      <section id="chatPanel" hidden>
+        <div class="row">
+          <strong>Free chat</strong
+          ><button class="right" id="clearChat">Clear chat</button
+          ><button id="closeChat" aria-label="Close chat">×</button>
+        </div>
+        <small id="chatHint"></small>
+        <div id="conversation" aria-live="polite"></div>
+        <textarea
+          aria-label="Free chat prompt"
+          id="freePrompt"
+          rows="3"
+          placeholder="Ask anything, e.g. Why use a foreign key?"
+        ></textarea>
+        <div class="row" style="flex-wrap: wrap">
+          <small id="chatStatus" role="status"></small
+          ><button id="sendChat" class="primary right">Send message</button>
+        </div>
+      </section>
+      <section id="toolPanel" hidden>
+        <div class="row">
+          <strong>MCP tools</strong
+          ><button class="right" id="closeTools" aria-label="Close tools">
+            ×
+          </button>
+        </div>
+        <small
+          >Expand a tool to see its input parameters. Use Ask the agent for
+          database requests.</small
+        >
+        <div id="toolList"></div>
+      </section>
     </div>
     <div id="error" role="alert"></div>
     <div class="grid">
@@ -392,12 +498,7 @@
       $("model").disabled =
         !hasModels || ["Choosing tool", "Interpreting"].includes(s.agent);
       modelStatus();
-      put(
-        "tools",
-        s.tools
-          ? s.tools + " tools discovered · in-process"
-          : "Checking MCP session",
-      );
+      renderTools(s.inventory || []);
       put(
         "exists",
         s.exists === null
@@ -524,6 +625,7 @@
         modelState = hasModels ? "Ready" : "Guided mode";
         put("providers", info.ollama + "\n" + info.groq);
         const select = $("model");
+        const previous = select.value;
         const selected = select.value || sessionStorage.getItem("day5Model");
         select.replaceChildren(
           new Option(
@@ -536,7 +638,12 @@
           selected && info.models.includes(selected)
             ? selected
             : info.preferred;
+        if (previous !== select.value) {
+          $("freePrompt").value = "";
+          put("chatStatus", "");
+        }
         select.disabled = !info.models.length;
+        showConversation();
       } catch {
         modelState = "Check failed";
         put(
@@ -550,7 +657,140 @@
       }
     }
     $("refreshModels").onclick = refreshModels;
+    let toolKey = "",
+      waiting = false;
+    const conversations = new Map();
+    function renderTools(items) {
+      const key = JSON.stringify(items);
+      if (key === toolKey) return;
+      toolKey = key;
+      put(
+        "tools",
+        items.length
+          ? items.length +
+              " tools · " +
+              items.filter((t) => t.enabled).length +
+              " available to agent"
+          : "Waiting for MCP session",
+      );
+      put(
+        "toolList",
+        items.length ? "" : "No inventory received. Check services.",
+      );
+      for (const t of [...items].sort(
+        (a, b) => Number(b.enabled) - Number(a.enabled),
+      )) {
+        const box = document.createElement("details");
+        const title = document.createElement("summary");
+        title.textContent = t.name;
+        const badge = document.createElement("small");
+        badge.textContent = t.enabled ? "Agent enabled" : "Server only";
+        if (t.enabled) badge.className = "enabled";
+        title.append(badge);
+        const description = document.createElement("p");
+        description.textContent = t.description;
+        const params = document.createElement("pre");
+        params.textContent = JSON.stringify(t.schema, null, 2);
+        box.append(title, description, params);
+        $("toolList").append(box);
+      }
+    }
+    function togglePanel(panel, button) {
+      $(panel).hidden = !$(panel).hidden;
+      $(button).setAttribute("aria-expanded", String(!$(panel).hidden));
+      if (panel === "chatPanel" && !$(panel).hidden) $("freePrompt").focus();
+    }
+    $("closeTools").onclick = $("showTools").onclick = () =>
+      togglePanel("toolPanel", "showTools");
+    $("closeChat").onclick = $("showChat").onclick = () =>
+      togglePanel("chatPanel", "showChat");
+    function chatControls() {
+      const name = $("model").value;
+      const cloud = name.startsWith("Groq · ");
+      put(
+        "chatHint",
+        name
+          ? name +
+              " · No MCP calls · " +
+              (cloud
+                ? "Prompt and recent chat go to Groq"
+                : "Text only · last 6 exchanges")
+          : "Select a model in Agent first.",
+      );
+      put("sendChat", cloud ? "Send to Groq →" : "Send message →");
+      $("sendChat").disabled = waiting || !name;
+      $("clearChat").disabled = waiting;
+      $("freePrompt").disabled = waiting;
+      if (waiting) $("model").disabled = true;
+    }
+    function showConversation() {
+      put("conversation", "");
+      const name = $("model").value;
+      for (const msg of conversations.get(name) || []) {
+        const article = document.createElement("article");
+        article.className = msg.role;
+        const label = document.createElement("small");
+        label.textContent = msg.role === "user" ? "You" : name;
+        article.append(label, document.createTextNode(msg.content));
+        $("conversation").append(article);
+      }
+      $("conversation").scrollTop = $("conversation").scrollHeight;
+    }
+    $("clearChat").onclick = () => {
+      conversations.delete($("model").value);
+      showConversation();
+      put("chatStatus", "");
+      $("freePrompt").value = "";
+    };
+    $("sendChat").onclick = async () => {
+      const selection = $("model").value,
+        prompt = $("freePrompt").value.trim();
+      if (!selection || waiting || !prompt) return;
+      const history = conversations.get(selection) || [];
+      const turns = [...history, { role: "user", content: prompt }];
+      conversations.set(selection, turns);
+      waiting = true;
+      chatControls();
+      showConversation();
+      put("chatStatus", "Generating…");
+      try {
+        const response = await fetch("/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Lab": "__KEY__" },
+          body: JSON.stringify({
+            action: "chat",
+            selection,
+            messages: turns.slice(-13),
+          }),
+        });
+        const reply = await response.json();
+        if (!response.ok) throw Error(reply.error || "Request failed");
+        turns.push({ role: "assistant", content: reply.answer });
+        $("freePrompt").value = "";
+        put(
+          "chatStatus",
+          reply.truncated ? "Response cut short. Ask to continue." : "",
+        );
+      } catch (e) {
+        conversations.set(selection, history);
+        put("chatStatus", e.message);
+      } finally {
+        waiting = false;
+        $("model").disabled =
+          !hasModels || ["Choosing tool", "Interpreting"].includes(s.agent);
+        chatControls();
+        showConversation();
+        $("freePrompt").focus();
+      }
+    };
+    $("freePrompt").onkeydown = (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        $("sendChat").click();
+      }
+    };
     function modelStatus() {
+      chatControls();
       const name = $("model").value;
       $("modelBox").className = name ? "" : "off";
       put(
@@ -576,11 +816,20 @@
         : "Send request →";
     }
     $("model").onchange = () => {
+      showConversation();
+      put("chatStatus", "");
+      $("freePrompt").value = "";
       sessionStorage.setItem("day5Model", $("model").value);
       modelStatus();
       put("answer", "");
     };
     async function send(action) {
+      if (action === "new" && !waiting) {
+        conversations.clear();
+        showConversation();
+        $("freePrompt").value = "";
+        put("chatStatus", "");
+      }
       if (action === "check") refreshModels();
       if (pending) {
         if (action !== "poll") setTimeout(() => send(action), 100);
