@@ -324,6 +324,46 @@
     [hidden] {
       display: none !important;
     }
+
+    #connectionPanel {
+      margin-bottom: 16px;
+      border-top: 4px solid #008878;
+    }
+    #fields {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+      margin: 14px 0;
+    }
+    #connectionPanel input:not([type="checkbox"]),
+    #connectionPanel select {
+      width: 100%;
+      display: block;
+      font: inherit;
+      font-size: 15px;
+      color: #172c43;
+      padding: 9px;
+      margin-top: 4px;
+      border-radius: 7px;
+      border: 1px solid #b7c8d5;
+      background: white;
+    }
+    #connectionPanel .row {
+      flex-wrap: wrap;
+    }
+    #connNote {
+      color: #006f66;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    #connNote.bad {
+      color: #a12e16;
+    }
+    #activeProfile {
+      overflow-wrap: anywhere;
+      display: block;
+      color: #006f66;
+    }
   </style>
   <header>
     <strong>PostgresMCP</strong><small>DAY 05 / LIVE LAB</small
@@ -332,6 +372,89 @@
     ><button id="new">＋ New run</button>
   </header>
   <main>
+    <section id="connectionPanel" hidden>
+      <div class="row">
+        <strong>PostgreSQL connections</strong
+        ><button class="right" id="disconnect">Disconnect</button
+        ><button id="closeConnection">Close</button>
+      </div>
+      <div class="row" style="margin-top: 12px">
+        <label style="flex: 1; min-width: 170px"
+          >Saved profiles<select id="saved">
+            <option value="">New profile</option>
+          </select></label
+        >
+        <label style="flex: 1; min-width: 170px"
+          >Server type<select id="kind">
+            <option value="workshop">Workshop</option>
+            <option value="local">Local</option>
+            <option value="remote">Remote</option>
+          </select></label
+        >
+      </div>
+      <div id="externalFields" hidden>
+        <div id="fields">
+          <label
+            >Profile name<input id="profileName" placeholder="Research lab"
+          /></label>
+          <label
+            >Host<input id="hostname" value="127.0.0.1" spellcheck="false"
+          /></label>
+          <label
+            >Port<input
+              type="number"
+              id="port"
+              min="1"
+              max="65535"
+              value="5432"
+          /></label>
+          <label
+            >Maintenance database<input id="maintenance" value="postgres"
+          /></label>
+          <label
+            >Username<input
+              id="username"
+              autocomplete="off"
+              placeholder="Non-superuser role"
+          /></label>
+          <label
+            >Password<input
+              id="pass"
+              type="password"
+              autocomplete="off"
+              placeholder="Session only"
+          /></label>
+          <label
+            >SSL mode<select id="sslmode">
+              <option>prefer</option>
+              <option>disable</option>
+              <option>require</option>
+              <option>verify-full</option>
+            </select></label
+          >
+        </div>
+        <label
+          ><input id="writes" type="checkbox" /> Allow changes with operator
+          approval for this session</label
+        >
+        <p>
+          <small
+            >Profiles exclude passwords. Remote connections verify the server
+            certificate and hostname. Use a dedicated non-superuser role.</small
+          >
+        </p>
+      </div>
+      <p id="workshopHelp">
+        Use the isolated workshop cluster. No credentials needed.
+      </p>
+      <div class="row">
+        <button id="connect" class="primary">Connect</button
+        ><button id="testProfile">Test connection</button
+        ><button id="saveProfile">Save profile</button
+        ><button id="deleteProfile">Delete profile</button>
+      </div>
+      <p role="status" id="connNote"></p>
+    </section>
     <div class="flow">
       <div id="modelBox">
         <label>01 &nbsp; AGENT →</label><b id="agent"></b
@@ -377,7 +500,8 @@
         </div>
       </div>
       <div>
-        <label>03 &nbsp; POSTGRESQL</label><b id="pg"></b
+        <label>03 &nbsp; POSTGRESQL</label><small id="activeProfile"></small
+        ><b id="pg"></b
         ><span id="db" style="display: block; overflow-wrap: anywhere"></span>
         <small id="dbHost"></small>
         <select
@@ -392,6 +516,9 @@
             border: 1px solid #aac4ce;
           "
         ></select>
+        <button id="connections" style="padding: 4px 9px; font-size: 13px">
+          Connections
+        </button>
         <button id="refreshDB" style="padding: 4px 9px; font-size: 13px">
           ↻ Refresh databases
         </button>
@@ -509,6 +636,212 @@
       document.querySelector("nav").append(b);
       return b;
     });
+    let savedProfiles = [],
+      connecting = false;
+    function identify() {
+      put(
+        "activeProfile",
+        [
+          s.profile,
+          s.mode === "workshop" || s.mode === "offline" ? "" : s.mode,
+          s.access === "reader"
+            ? "Read only"
+            : s.access === "developer"
+              ? "Approval required"
+              : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
+      $("disconnect").disabled = s.busy || connecting || s.mode === "offline";
+      $("new").disabled = s.busy || s.mode !== "workshop";
+      $("refreshDB").disabled = s.busy || s.mode === "offline";
+      for (const id of [
+        "connect",
+        "saveProfile",
+        "testProfile",
+        "deleteProfile",
+      ])
+        $(id).disabled = connecting || s.busy;
+    }
+    function setKind() {
+      const local = $("kind").value === "local",
+        workshop = $("kind").value === "workshop";
+      $("externalFields").hidden = workshop;
+      $("workshopHelp").hidden = !workshop;
+      for (const id of ["testProfile", "saveProfile", "deleteProfile"])
+        $(id).hidden = workshop;
+      $("deleteProfile").hidden = workshop || !$("saved").value;
+      $("sslmode").disabled = !local;
+      $("pass").value = "";
+      $("writes").checked = false;
+      put("connNote", "");
+    }
+    const mapping = {
+      name: "profileName",
+      host: "hostname",
+      port: "port",
+      user: "username",
+      maintenance: "maintenance",
+      sslmode: "sslmode",
+      mode: "kind",
+    };
+    function readFields() {
+      const p = Object.fromEntries(
+        Object.entries(mapping).map(([k, id]) => [k, $(id).value.trim()]),
+      );
+      p.port = Number(p.port);
+      if (!p.name) p.name = p.host + ":" + p.port;
+      return p;
+    }
+    function edit(p) {
+      for (const [key, id] of Object.entries(mapping)) $(id).value = p[key];
+      setKind();
+    }
+    function blank(mode) {
+      return {
+        name: "",
+        host: mode === "remote" ? "" : "127.0.0.1",
+        port: 5432,
+        user: "",
+        maintenance: "postgres",
+        sslmode: mode === "remote" ? "verify-full" : "prefer",
+        mode,
+      };
+    }
+    $("kind").onchange = () => {
+      $("saved").value = "";
+      edit(blank($("kind").value));
+    };
+    $("saved").onchange = () =>
+      edit(
+        savedProfiles.find((p) => p.name === $("saved").value) ||
+          blank("local"),
+      );
+    function note(text, bad = false) {
+      put("connNote", text);
+      $("connNote").className = bad ? "bad" : "";
+    }
+    async function profileAction(action) {
+      if (connecting) return;
+      const p = readFields();
+      if (
+        action === "deleteProfile" &&
+        !confirm(
+          "Delete saved profile " +
+            $("saved").value +
+            "? Databases stay unchanged.",
+        )
+      )
+        return;
+      if (
+        action === "saveProfile" &&
+        savedProfiles.some((x) => x.name === p.name) &&
+        !confirm("Replace profile " + p.name + "?")
+      )
+        return;
+      const body = {
+        action,
+        session: s.session,
+        profile:
+          action === "deleteProfile"
+            ? savedProfiles.find((x) => x.name === $("saved").value)
+            : p,
+      };
+      if (["connectProfile", "testProfile"].includes(action)) {
+        body.password = $("pass").value;
+        body.writes = $("writes").checked;
+      }
+      connecting = true;
+      identify();
+      note("Working…");
+      try {
+        const res = await fetch("/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Lab": "__KEY__" },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (data.error) {
+          note(data.error, true);
+          return;
+        }
+        if (data.profiles) {
+          savedProfiles = data.profiles;
+          $("saved").replaceChildren(new Option("New profile", ""));
+          for (const x of savedProfiles)
+            $("saved").add(
+              new Option(x.name + " · " + x.host + ":" + x.port, x.name),
+            );
+          if (action === "saveProfile") {
+            $("saved").value = p.name;
+            $("profileName").value = p.name;
+          }
+          if (action === "profiles") {
+            const current = savedProfiles.find((x) => x.name === s.profile);
+            $("saved").value = current?.name || "";
+            edit(
+              current || blank(s.mode === "workshop" ? "workshop" : "local"),
+            );
+          }
+          $("deleteProfile").hidden = !$("saved").value;
+          note(
+            action === "profiles"
+              ? ""
+              : action === "saveProfile"
+                ? "Profile saved without password."
+                : "Profile removed.",
+          );
+        }
+        if (data.state) {
+          s = data.state;
+          $("pass").value = "";
+          $("writes").checked = false;
+          $("prompt").value = "Show the tables in the current database.";
+          draw();
+          note(data.message || "Disconnected");
+          if (action === "workshop") {
+            note("Starting workshop…");
+            await send("check");
+            $("connectionPanel").hidden = true;
+          }
+          if (action === "connectProfile") {
+            note(data.message + " · Choose a database in PostgreSQL below.");
+            $("databases").focus();
+          }
+        } else if (data.message)
+          note(data.message + " · Test only. Active server unchanged.");
+      } catch {
+        note("Could not reach the local web server.", true);
+      } finally {
+        connecting = false;
+        identify();
+      }
+    }
+    $("connections").onclick = () => {
+      $("connectionPanel").hidden = false;
+      profileAction("profiles");
+      $("connectionPanel").scrollIntoView();
+    };
+    $("closeConnection").onclick = () => {
+      $("pass").value = "";
+      $("connectionPanel").hidden = true;
+    };
+    $("connect").onclick = () =>
+      profileAction(
+        $("kind").value === "workshop" ? "workshop" : "connectProfile",
+      );
+    for (const id of [
+      "testProfile",
+      "disconnect",
+      "saveProfile",
+      "deleteProfile",
+    ])
+      $(id).onclick = () => profileAction(id);
+    for (const id of ["hostname", "port", "username", "maintenance", "sslmode"])
+      $(id).addEventListener("input", () => {
+        $("pass").value = "";
+      });
     let lastDB = null;
     function draw() {
       for (let k of ["agent", "mcp", "pg", "db", "error", "answer"])
@@ -528,7 +861,14 @@
       picker.replaceChildren();
       if (!list.some((x) => x.name === s.db))
         picker.add(
-          new Option(s.guided ? "New lab · pending" : "Unavailable", ""),
+          new Option(
+            s.guided
+              ? "New lab · pending"
+              : s.mode === "offline"
+                ? "Disconnected"
+                : "Choose database…",
+            "",
+          ),
         );
       for (const db of list) {
         const option = new Option(
@@ -549,7 +889,9 @@
         "stepHint",
         s.guided
           ? "Review each write. Read queries run immediately."
-          : "Use Ask the agent below. New run starts a separate workshop database.",
+          : s.mode === "workshop"
+            ? "Use Ask the agent below. New run starts a separate workshop database."
+            : "Guided steps are available in Workshop. Select a database and use Ask the agent.",
       );
       if (lastDB !== s.db) {
         if (lastDB !== null)
@@ -594,6 +936,8 @@
       for (let k of ["new", "check", "ask", "analyse"])
         $(k).disabled =
           s.busy || (["ask", "analyse"].includes(k) && !$("model").value);
+      identify();
+      if (!s.db) $("ask").disabled = true;
       let r = s.result;
       if (r.databases)
         r = {
@@ -878,7 +1222,8 @@
                 ? "Choose a model"
                 : "Guided steps work without AI",
       );
-      for (const id of ["ask", "analyse"]) $(id).disabled = s.busy || !name;
+      for (const id of ["ask", "analyse"])
+        $(id).disabled = s.busy || !name || !s.db;
       $("analyse").textContent = name.startsWith("Groq · ")
         ? "Explain with Groq"
         : name
@@ -922,6 +1267,7 @@
             action,
             target,
             active: s.db,
+            session: s.session,
             id: s.review?.id,
             prompt: $("prompt").value,
             selection: $("model").value,
