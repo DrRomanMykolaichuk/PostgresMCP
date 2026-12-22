@@ -60,6 +60,11 @@ class Config:
     def save(self):
         private(HOME / "db.json", json.dumps(asdict(self), indent=2))
 
+    def database_inventory(self):
+        with self.connection("postgres") as c:
+            names = {row[0] for row in c.execute("SELECT datname FROM pg_database WHERE datallowconn")}
+        return [{"name": self.check(n), "exists": n in names} for n in self.databases]
+
     def check(self, database):
         ident(database)
         if database in SYSTEM_DBS or database not in self.databases:

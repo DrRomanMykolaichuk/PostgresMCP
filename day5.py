@@ -8,7 +8,7 @@ import subprocess
 import sys
 import threading
 import webbrowser
-from dataclasses import replace
+from dataclasses import dataclass
 from datetime import timedelta
 from http.client import HTTPConnection
 from time import sleep
@@ -24,7 +24,7 @@ from starlette.routing import Route
 from agent import Client, provider_config
 from examples.research_lab.scenario import SCHEMA
 from pgmcp.chat import Chat, model_completion
-from pgmcp.config import HOME, MODES, ROOT, Config
+from pgmcp.config import HOME, MODES, ROOT, SYSTEM_DBS, Config
 from server import build
 
 URL = "http://127.0.0.1:8787"
@@ -61,6 +61,9 @@ def fresh():
     state.update(
         db="day5_" + secrets.token_hex(4),
         busy=False,
+        catalog=[],
+        guided=True,
+        serverAddress="",
         review=None,
         log=[],
         inventory=[],
@@ -109,7 +112,42 @@ class Visible(Client):
         return data
 
 
-def config():
+@dataclass(frozen=True)
+class WebConfig(Config):
+    """Catalog visibility is separate from the single operator-selected target."""
+
+    def database_inventory(self):
+        with self.connection("postgres") as conn:
+            rows = conn.execute("""
+                SELECT datname, datistemplate, datallowconn,
+                       has_database_privilege(current_user, oid, 'CONNECT')
+                FROM pg_catalog.pg_database ORDER BY datname
+            """).fetchall()
+        result = []
+        for name, template, online, access in rows:
+            reason = (
+                "Template"
+                if template
+                else "System"
+                if name in SYSTEM_DBS
+                else "Connections disabled"
+                if not online
+                else "No CONNECT privilege"
+                if not access
+                else ""
+            )
+            result.append(dict(name=name, exists=True, selectable=not reason, reason=reason))
+        return result
+
+    def check(self, database):
+        # Existing names are exact pg_database values passed as psycopg dbname parameters.
+        # SQL identifiers for creation still go through the normal ident() check.
+        if database in SYSTEM_DBS or self.databases != [database]:
+            raise ValueError("Database is outside the active web session")
+        return database
+
+
+def config(target=None):
     cfg = Config.load()
     if cfg.backend != "local" or cfg.host != "127.0.0.1":
         raise ValueError("Use local workshop PostgreSQL")
@@ -117,21 +155,33 @@ def config():
         with cfg.connection("postgres", role) as conn:
             if conn.execute("SELECT rolsuper FROM pg_roles WHERE rolname=current_user").fetchone()[0]:
                 raise ValueError("Superuser refused")
-    return replace(cfg, databases=[state["db"]])
+    db = target if target is not None else state["db"]
+    scoped = WebConfig(**{**vars(cfg), "databases": [db]})
+    catalog = scoped.database_inventory()
+    return scoped, catalog
+
+
+def select_target(catalog, target):
+    item = next((x for x in catalog if x["name"] == target), None)
+    if not item or not item["selectable"]:
+        raise ValueError("Database unavailable. Refresh the list and select an accessible database.")
+    fresh()
+    state.update(db=target, guided=False, busy=True, catalog=catalog)
 
 
 async def snapshot(client, chat):
     db = state["db"]
     state.update(pg="Checking", exists=None, tables={}, rows=None)
     data = await Client.call(client, "list_databases", {})
-    exists = data["databases"][0]["exists"]
+    state["catalog"] = data["databases"]
+    exists = any(x["name"] == db and x["exists"] for x in state["catalog"])
     state.update(exists=exists, pg="Online")
     chat.observe("list_databases", {}, data)
     if exists:
         schema = await Client.call(client, "inspect_schema", dict(database=db))
         chat.observe("inspect_schema", {}, schema)
         state["tables"] = chat.schema
-        if "results" in chat.schema:
+        if state["guided"] and "results" in chat.schema:
             count = await Client.call(
                 client, "query", dict(database=db, statement="SELECT count(*) AS n FROM results")
             )
@@ -182,7 +232,7 @@ def resolve(selection, choices):
     return model, None
 
 
-async def run(action, prompt, selection=""):
+async def run(action, prompt, selection="", target=None):
     try:
         state.update(error="", answer="", agent="Idle", mcp="Starting", pg="Checking")
         if action == "check":
@@ -207,7 +257,19 @@ async def run(action, prompt, selection=""):
             if action in ("ask", "analyse"):
                 models, _ = await discover(http, local=not selection.startswith("Groq · "))
                 model, groq = resolve(selection, models)
-            cfg = await asyncio.to_thread(config)
+            if action == "switch" and not isinstance(target, str):
+                raise ValueError("Choose a database")
+            cfg, catalog = await asyncio.to_thread(config, target if action == "switch" else None)
+            state["catalog"] = catalog
+            if action == "switch":
+                select_target(catalog, target)
+            state.update(catalog=catalog, serverAddress=f"{cfg.host}:{cfg.port}")
+            current = next((x for x in catalog if x["name"] == state["db"]), None)
+            if (current and not current["selectable"]) or (not current and not state["guided"]):
+                state.update(exists=None, tables={}, result={}, details={}, rows=None)
+                raise ValueError("Active database unavailable. Select another database.")
+            if not state["guided"] and type(action) is int:
+                raise ValueError("Start a new run for guided steps.")
             state["pg"] = "Online"
             server = build(cfg, "administrator", approve)
             async with create_connected_server_and_client_session(
@@ -222,6 +284,7 @@ async def run(action, prompt, selection=""):
                         state["db"],
                         "query,inspect_schema,list_databases,transaction,create_database,import_data",
                         groq=groq,
+                        validate_database=cfg.check,
                     )
                     state.update(
                         mcp="Connected",
@@ -236,7 +299,7 @@ async def run(action, prompt, selection=""):
                         ],
                     )
                     await snapshot(client, chat)
-                    if action == "check":
+                    if action in ("check", "switch", "refresh"):
                         return
                     try:
                         if action == "ask":
@@ -350,12 +413,26 @@ async def page(request):
     ):
         accepted = a == "approve"
         decision.set()
-    elif not state["busy"] and a in ["check", "new", "ask", "analyse", *range(len(STEPS))]:
+    elif not state["busy"] and a in [
+        "check",
+        "new",
+        "switch",
+        "refresh",
+        "ask",
+        "analyse",
+        *range(len(STEPS)),
+    ]:
+        if a not in ("check", "refresh") and body.get("active") != state["db"]:
+            return JSONResponse(
+                {**state, "error": "Active database changed. Review it and retry."}, headers=headers
+            )
         if a == "new":
             fresh()
             a = "check"
         state["busy"] = True
-        job = asyncio.create_task(run(a, body.get("prompt", "")[:1500], body.get("selection", "")))
+        job = asyncio.create_task(
+            run(a, body.get("prompt", "")[:1500], body.get("selection", ""), body.get("target"))
+        )
     return JSONResponse(state, headers=headers)
 
 
