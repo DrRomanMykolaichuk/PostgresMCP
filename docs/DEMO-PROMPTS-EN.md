@@ -45,7 +45,7 @@ Load scores.csv into the results table.
 ## 7. Read the original records
 
 ```text
-From results, show id, group_id, pre_test and post_test, ordered by id. Each row is one participant. Briefly describe the returned data.
+From results, show id, group_id, pre_test and post_test, ordered by id. Each row is one participant. Briefly name the columns and the number of participants returned.
 ```
 
 ## 8. Compare group averages
