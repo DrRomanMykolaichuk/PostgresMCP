@@ -25,6 +25,14 @@ def main():
                 assert page.inner_text("#chart").split() == ["A", "22.0", "B", "7.8"]
             if i == 5:
                 assert page.inner_text("#chart").split() == ["A", "5", "B", "1"]
+        page.get_by_role("tab", name="MCP Protocol").click()
+        assert "tools/call" in page.inner_text("#raw")
+        page.get_by_role("tab", name="SQL").click()
+        assert "sum(CASE" in page.inner_text("#sqlText")
+        assert "pg_database" not in page.inner_text("#sqlText")
+        page.get_by_role("tab", name="Visualization").click()
+        page.select_option("#view", "columns")
+        assert page.locator("#chart .column").count() == 2
         browser.close()
 
 
