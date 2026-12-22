@@ -56,3 +56,29 @@ def test_no_implicit_cloud(monkeypatch):
             assert await discover(http) == ([], "")
 
     asyncio.run(check())
+
+
+def test_models_while_database_busy(monkeypatch):
+    import day5
+
+    monkeypatch.setitem(day5.state, "busy", True)
+    monkeypatch.setenv("GROQ_API_KEY", "private-test-key")
+    monkeypatch.setenv("GROQ_MODEL", "configured-model")
+
+    async def offline(self, url, **kwargs):
+        raise httpx.ConnectError("offline")
+
+    async def check():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=day5.app), base_url=day5.URL
+        ) as client:
+            headers = {"origin": day5.URL, "x-lab": day5.KEY}
+            result = await client.post("/", headers=headers, json={"action": "models"})
+            assert result.status_code == 200
+            assert result.json()["models"] == ["Groq · configured-model"]
+            assert "Start Ollama" in result.json()["ollama"]
+            assert "private-test-key" not in result.text
+            assert day5.state["busy"]
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", offline)
+    asyncio.run(check())

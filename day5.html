@@ -284,8 +284,21 @@
             border: 1px solid #aac4ce;
             border-radius: 6px;
           "
-        ></select
+          disabled
+        >
+          <option value="">Looking for models…</option></select
         ><small id="scope" style="display: block"></small>
+        <div
+          id="providers"
+          style="font-size: 13px; white-space: pre-line"
+          role="status"
+        ></div>
+        <button
+          id="refreshModels"
+          style="padding: 4px 9px; font-size: 13px; margin-top: 6px"
+        >
+          ↻ Refresh models
+        </button>
       </div>
       <div>
         <label>02 &nbsp; MCP SERVER →</label><b id="mcp"></b
@@ -375,18 +388,9 @@
       for (let k of ["agent", "mcp", "pg", "db", "error", "answer"])
         put(k, s[k]);
       put("busy", s.busy ? "Working…" : "");
-      const select = $("model");
-      const selected = select.value || sessionStorage.getItem("day5Model");
-      select.replaceChildren(
-        new Option(
-          s.models.length ? "Choose model…" : "No model available",
-          "",
-        ),
-      );
-      for (const name of s.models) select.add(new Option(name, name));
-      select.value =
-        selected && s.models.includes(selected) ? selected : s.preferred;
-      select.disabled = s.busy || !s.models.length;
+      if (s.agent === "Idle") put("agent", modelState);
+      $("model").disabled =
+        !hasModels || ["Choosing tool", "Interpreting"].includes(s.agent);
       modelStatus();
       put(
         "tools",
@@ -500,6 +504,52 @@
         if (!dialog.open) dialog.showModal();
       } else dialog.close();
     }
+    let modelState = "Checking models…",
+      hasModels = false;
+    async function refreshModels() {
+      const button = $("refreshModels");
+      if (button.disabled) return;
+      button.disabled = true;
+      modelState = "Checking models…";
+      put("agent", modelState);
+      try {
+        const response = await fetch("/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Lab": "__KEY__" },
+          body: JSON.stringify({ action: "models" }),
+        });
+        if (!response.ok) throw Error();
+        const info = await response.json();
+        hasModels = info.models.length > 0;
+        modelState = hasModels ? "Ready" : "Guided mode";
+        put("providers", info.ollama + "\n" + info.groq);
+        const select = $("model");
+        const selected = select.value || sessionStorage.getItem("day5Model");
+        select.replaceChildren(
+          new Option(
+            info.models.length ? "Choose model…" : "No model available",
+            "",
+          ),
+        );
+        for (const name of info.models) select.add(new Option(name, name));
+        select.value =
+          selected && info.models.includes(selected)
+            ? selected
+            : info.preferred;
+        select.disabled = !info.models.length;
+      } catch {
+        modelState = "Check failed";
+        put(
+          "providers",
+          "Cannot reach Day 5. Reload the page or restart task 21.",
+        );
+      } finally {
+        button.disabled = false;
+        put("agent", modelState);
+        modelStatus();
+      }
+    }
+    $("refreshModels").onclick = refreshModels;
     function modelStatus() {
       const name = $("model").value;
       $("modelBox").className = name ? "" : "off";
@@ -509,7 +559,11 @@
           ? "Cloud · prompts, schema and results may be sent to Groq"
           : name
             ? "Ollama · local endpoint"
-            : "Guided steps work without AI",
+            : modelState === "Checking models…"
+              ? ""
+              : hasModels
+                ? "Choose a model"
+                : "Guided steps work without AI",
       );
       for (const id of ["ask", "analyse"]) $(id).disabled = s.busy || !name;
       $("analyse").textContent = name.startsWith("Groq · ")
@@ -527,6 +581,7 @@
       put("answer", "");
     };
     async function send(action) {
+      if (action === "check") refreshModels();
       if (pending) {
         if (action !== "poll") setTimeout(() => send(action), 100);
         return;

@@ -66,8 +66,6 @@ def fresh():
         tables={},
         exists=None,
         rows=None,
-        models=[],
-        preferred="",
         mcp="Idle",
         pg="Unchecked",
         agent="Idle",
@@ -139,18 +137,34 @@ async def snapshot(client, chat):
             state["rows"] = count["rows"][0][0]
 
 
-async def discover(http):
+async def discover(http, diagnostics=None, *, local=True):
+    if diagnostics is None:
+        diagnostics = {}
     choices = []
-    try:
-        tags = await http.get("http://127.0.0.1:11434/api/tags", timeout=2)
-        tags.raise_for_status()
-        choices = sorted({"Ollama · " + x["name"] for x in tags.json()["models"] if x["name"]})
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        pass
+    if local:
+        try:
+            tags = await http.get("http://127.0.0.1:11434/api/tags", timeout=5)
+            tags.raise_for_status()
+            choices = sorted({"Ollama · " + x["name"] for x in tags.json()["models"] if x["name"]})
+            diagnostics["ollama"] = (
+                f"Ollama · {len(choices)} installed"
+                if choices
+                else "Ollama online · install a model with task 11"
+            )
+        except httpx.TimeoutException:
+            diagnostics["ollama"] = "Ollama timed out · retry in a few seconds"
+        except httpx.ConnectError:
+            diagnostics["ollama"] = "Start Ollama on 127.0.0.1:11434 and refresh"
+        except httpx.HTTPStatusError as exc:
+            diagnostics["ollama"] = f"Ollama HTTP {exc.response.status_code}"
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            diagnostics["ollama"] = "Invalid Ollama response · check /api/tags"
+    diagnostics["groq"] = "Groq · set GROQ_API_KEY in .env and restart task 21"
     preferred = "Ollama · " + os.getenv("OLLAMA_MODEL", "llama3.2:3b")
     if preferred not in choices:
         preferred = choices[0] if choices else ""
     if os.getenv("GROQ_API_KEY", "").strip():
+        diagnostics["groq"] = "Groq · configured"
         choices.append("Groq · " + provider_config("groq", None)[1])
     return choices, preferred
 
@@ -169,29 +183,29 @@ def resolve(selection, choices):
 
 async def run(action, prompt, selection=""):
     try:
-        state.update(error="", answer="", agent="Checking", mcp="Starting", pg="Checking")
+        state.update(error="", answer="", agent="Idle", mcp="Starting", pg="Checking")
         if action == "check":
             command = "start" if (HOME / "db.json").exists() else "setup"
             if command == "start" and Config.load().backend != "local":
                 raise ValueError("Use local workshop PostgreSQL")
             state["pg"] = "Starting PostgreSQL"
+            # PostgreSQL can outlive manage.py and inherit a pipe on Windows.
+            # Wait only for the launcher process, never for EOF from PostgreSQL.
             result = await asyncio.to_thread(
                 subprocess.run,
                 [sys.executable, "manage.py", command],
                 cwd=ROOT,
-                stderr=subprocess.PIPE,
-                text=True,
-                errors="replace",
+                stdin=subprocess.DEVNULL,
                 timeout=120,
             )
             if result.returncode:
-                raise ValueError("PostgreSQL startup failed. " + result.stderr[-600:])
+                raise ValueError("PostgreSQL startup failed. See task 21 and retry Check services.")
             state["pg"] = "Checking"
         async with httpx.AsyncClient(timeout=150, trust_env=False) as http:
-            state["models"], state["preferred"] = await discover(http)
             model, groq = "", None
             if action in ("ask", "analyse"):
-                model, groq = resolve(selection, state["models"])
+                models, _ = await discover(http, local=not selection.startswith("Groq · "))
+                model, groq = resolve(selection, models)
             cfg = await asyncio.to_thread(config)
             state["pg"] = "Online"
             server = build(cfg, "administrator", approve)
@@ -262,6 +276,11 @@ async def page(request):
         return Response(status_code=403)
     body = await request.json()
     a = body["action"]
+    if a == "models":
+        info = {}
+        async with httpx.AsyncClient(trust_env=False) as http:
+            info["models"], info["preferred"] = await discover(http, info)
+        return JSONResponse(info, headers=headers)
     global accepted, job
     if (
         a in ("approve", "deny")
