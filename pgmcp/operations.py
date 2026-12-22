@@ -154,12 +154,7 @@ class Operations:
     @operation()
     def list_databases(self) -> dict[str, Any]:
         """List configured database names and whether they exist. Only use listed names."""
-        with self.cfg.connection("postgres") as c:
-            names = {row[0] for row in c.execute("SELECT datname FROM pg_database WHERE datallowconn")}
-        return {
-            "mode": self.mode,
-            "databases": [{"name": self.cfg.check(n), "exists": n in names} for n in self.cfg.databases],
-        }
+        return {"mode": self.mode, "databases": self.cfg.database_inventory()}
 
     @operation()
     def inspect_schema(self, database: str, schema: str = "public") -> dict[str, Any]:

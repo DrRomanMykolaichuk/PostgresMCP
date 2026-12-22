@@ -74,9 +74,9 @@ async def model_completion(http, groq, payload):
 
 
 class Chat:
-    def __init__(self, client, http, model, database, focus=None, *, groq=None):
+    def __init__(self, client, http, model, database, focus=None, *, groq=None, validate_database=ident):
         self.groq = groq
-        ident(database)
+        validate_database(database)
         self.client = client
         self.http = http
         self.model = model

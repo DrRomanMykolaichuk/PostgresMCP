@@ -377,7 +377,24 @@
         </div>
       </div>
       <div>
-        <label>03 &nbsp; POSTGRESQL</label><b id="pg"></b><span id="db"></span>
+        <label>03 &nbsp; POSTGRESQL</label><b id="pg"></b
+        ><span id="db" style="display: block; overflow-wrap: anywhere"></span>
+        <small id="dbHost"></small>
+        <select
+          id="databases"
+          aria-label="Select PostgreSQL database"
+          style="
+            width: 100%;
+            margin: 7px 0;
+            font: inherit;
+            padding: 6px;
+            border-radius: 6px;
+            border: 1px solid #aac4ce;
+          "
+        ></select>
+        <button id="refreshDB" style="padding: 4px 9px; font-size: 13px">
+          ↻ Refresh databases
+        </button>
       </div>
     </div>
     <div id="panels">
@@ -420,10 +437,12 @@
         <small>GUIDED · NO MODEL</small>
         <h2>Workshop steps</h2>
         <nav></nav>
-        <small>Review each write. Read queries run immediately.</small>
+        <small id="stepHint"
+          >Review each write. Read queries run immediately.</small
+        >
       </section>
       <section>
-        <small>SYNTHETIC TEST SCORES</small>
+        <small id="source">SYNTHETIC TEST SCORES</small>
         <h2 id="title">Which group improved more?</h2>
         <p id="note"></p>
         <div id="chart"></div>
@@ -490,6 +509,7 @@
       document.querySelector("nav").append(b);
       return b;
     });
+    let lastDB = null;
     function draw() {
       for (let k of ["agent", "mcp", "pg", "db", "error", "answer"])
         put(k, s[k]);
@@ -499,12 +519,51 @@
         !hasModels || ["Choosing tool", "Interpreting"].includes(s.agent);
       modelStatus();
       renderTools(s.inventory || []);
+      const picker = $("databases");
+      const list = s.catalog || [];
+      put(
+        "dbHost",
+        (s.serverAddress || "") + " · " + list.length + " databases",
+      );
+      picker.replaceChildren();
+      if (!list.some((x) => x.name === s.db))
+        picker.add(
+          new Option(s.guided ? "New lab · pending" : "Unavailable", ""),
+        );
+      for (const db of list) {
+        const option = new Option(
+          db.name + (db.reason ? " · " + db.reason : ""),
+          db.name,
+        );
+        option.disabled = !db.selectable;
+        picker.add(option);
+      }
+      picker.value = list.some((x) => x.name === s.db) ? s.db : "";
+      picker.disabled = s.busy || !list.length;
+      $("refreshDB").disabled = s.busy;
+      put(
+        "source",
+        s.guided ? "SYNTHETIC TEST SCORES" : "ACTIVE DATABASE · " + s.db,
+      );
+      put(
+        "stepHint",
+        s.guided
+          ? "Review each write. Read queries run immediately."
+          : "Use Ask the agent below. New run starts a separate workshop database.",
+      );
+      if (lastDB !== s.db) {
+        if (lastDB !== null)
+          $("prompt").value = s.guided
+            ? "Compare the average post_test score by group_id in results."
+            : "Show the tables in the current database.";
+        lastDB = s.db;
+      }
       put(
         "exists",
         s.exists === null
           ? "Unknown"
           : s.exists
-            ? "Database created"
+            ? "Connected"
             : "Awaiting creation",
       );
       put("count", s.rows === null ? "" : s.rows + " scores");
@@ -522,6 +581,7 @@
         b.className = done ? "done" : next === i ? "primary" : "";
         b.disabled =
           s.busy ||
+          !s.guided ||
           s.exists === null ||
           (i === 0
             ? s.exists
@@ -534,11 +594,20 @@
       for (let k of ["new", "check", "ask", "analyse"])
         $(k).disabled =
           s.busy || (["ask", "analyse"].includes(k) && !$("model").value);
-      let r = s.result,
-        rows = r.rows || [],
+      let r = s.result;
+      if (r.databases)
+        r = {
+          columns: ["Database", "Status"],
+          rows: r.databases.map((x) => [
+            x.name,
+            x.reason || (x.name === s.db ? "Active" : "Available"),
+          ]),
+        };
+      else if (r.columns?.rows) r = r.columns;
+      let rows = r.rows || [],
         field = r.columns?.[1];
-      $("analyse").hidden = !rows.length;
-      put("raw", JSON.stringify({ ...s.details, response: r }, null, 2));
+      $("analyse").hidden = !s.result.rows?.length;
+      put("raw", JSON.stringify({ ...s.details, response: s.result }, null, 2));
       put("out", "");
       put("chart", "");
       put(
@@ -549,7 +618,9 @@
             ? "Participants gaining at least 10 points"
             : r.columns
               ? "Query results"
-              : "Which group improved more?",
+              : s.guided
+                ? "Which group improved more?"
+                : "Ask the agent about this database",
       );
       put(
         "note",
@@ -566,7 +637,9 @@
                   " scores imported. Inspect individual gains next."
                 : s.exists
                   ? "Choose a step or ask the agent."
-                  : "Start with Create database. A new run keeps earlier databases intact.",
+                  : s.guided
+                    ? "Start with Create database. A new run keeps earlier databases intact."
+                    : "Select a database from PostgreSQL.",
       );
       if (r.columns) {
         let table = document.createElement("table");
@@ -823,7 +896,11 @@
       modelStatus();
       put("answer", "");
     };
-    async function send(action) {
+    $("databases").onchange = () => {
+      if ($("databases").value) send("switch", $("databases").value);
+    };
+    $("refreshDB").onclick = () => send("refresh");
+    async function send(action, target = null) {
       if (action === "new" && !waiting) {
         conversations.clear();
         showConversation();
@@ -832,7 +909,7 @@
       }
       if (action === "check") refreshModels();
       if (pending) {
-        if (action !== "poll") setTimeout(() => send(action), 100);
+        if (action !== "poll") setTimeout(() => send(action, target), 100);
         return;
       }
       pending = true;
@@ -843,6 +920,8 @@
           headers: { "Content-Type": "application/json", "X-Lab": "__KEY__" },
           body: JSON.stringify({
             action,
+            target,
+            active: s.db,
             id: s.review?.id,
             prompt: $("prompt").value,
             selection: $("model").value,
