@@ -23,7 +23,7 @@ from starlette.routing import Route
 
 from agent import Client, provider_config
 from examples.research_lab.scenario import SCHEMA
-from pgmcp.chat import Chat
+from pgmcp.chat import Chat, model_completion
 from pgmcp.config import HOME, MODES, ROOT, Config
 from server import build
 
@@ -63,6 +63,7 @@ def fresh():
         busy=False,
         review=None,
         log=[],
+        inventory=[],
         tables={},
         exists=None,
         rows=None,
@@ -222,7 +223,18 @@ async def run(action, prompt, selection=""):
                         "query,inspect_schema,list_databases,transaction,create_database,import_data",
                         groq=groq,
                     )
-                    state.update(mcp="Connected", tools=len(client.tools))
+                    state.update(
+                        mcp="Connected",
+                        inventory=[
+                            dict(
+                                name=t.name,
+                                description=t.description or "",
+                                schema=t.inputSchema,
+                                enabled=t.name in chat.tools,
+                            )
+                            for t in client.tools.values()
+                        ],
+                    )
                     await snapshot(client, chat)
                     if action == "check":
                         return
@@ -260,6 +272,42 @@ async def run(action, prompt, selection=""):
         state.update(busy=False, agent="Idle")
 
 
+async def free_reply(http, selection, messages):
+    """Text conversation only. No MCP session, database or tool execution."""
+    if not isinstance(selection, str) or not isinstance(messages, list) or not messages:
+        raise ValueError("Choose a model and enter a prompt.")
+    turns = []
+    for item in messages[-13:]:
+        if (
+            not isinstance(item, dict)
+            or item.get("role") not in ("user", "assistant")
+            or not isinstance(item.get("content"), str)
+        ):
+            raise ValueError("Invalid message.")
+        turns.append(dict(role=item["role"], content=item["content"]))
+    if turns[-1]["role"] != "user" or not turns[-1]["content"].strip():
+        raise ValueError("Enter a prompt.")
+    choices, _ = await discover(http, local=not selection.startswith("Groq · "))
+    model, groq = resolve(selection, choices)
+    payload = dict(
+        model=model,
+        stream=False,
+        options={"num_predict": 2048},
+        messages=[
+            {
+                "role": "system",
+                "content": "Answer in the user's language unless requested otherwise. This is a text-only conversation. You have no access to the live database or tools. Never claim to have executed commands.",
+            },
+            *turns,
+        ],
+    )
+    result = await model_completion(http, groq, payload)
+    answer = result["message"]["content"]
+    if not isinstance(answer, str) or not answer.strip():
+        raise ValueError("The model returned no text. Try another model.")
+    return dict(answer=answer, truncated=result.get("done_reason") == "length")
+
+
 async def page(request):
     if request.headers.get("host") != URL[7:]:
         return Response(status_code=403)
@@ -276,6 +324,18 @@ async def page(request):
         return Response(status_code=403)
     body = await request.json()
     a = body["action"]
+    if a == "chat":
+        try:
+            async with httpx.AsyncClient(timeout=180, trust_env=False) as http:
+                reply = await free_reply(http, body.get("selection"), body.get("messages"))
+            return JSONResponse(reply, headers=headers)
+        except (ValueError, httpx.HTTPError, KeyError, TypeError, IndexError) as exc:
+            message = (
+                str(exc)
+                if type(exc) is ValueError
+                else "Model request failed. Check provider and model settings."
+            )
+            return JSONResponse({"error": message}, status_code=400, headers=headers)
     if a == "models":
         info = {}
         async with httpx.AsyncClient(trust_env=False) as http:

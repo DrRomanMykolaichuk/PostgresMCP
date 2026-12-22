@@ -82,3 +82,37 @@ def test_models_while_database_busy(monkeypatch):
 
     monkeypatch.setattr(httpx.AsyncClient, "get", offline)
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("provider", ["Groq", "Ollama"])
+def test_text_only_chat(monkeypatch, provider):
+    from day5 import free_reply
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-only")
+    monkeypatch.setenv("GROQ_MODEL", "sample")
+    history = [
+        {"role": "user", "content": "Привіт!"},
+        {"role": "assistant", "content": "Вітаю!"},
+        {"role": "user", "content": "Що таке MCP?"},
+    ]
+
+    def respond(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"models": [{"name": "sample"}]})
+        payload = json.loads(request.content)
+        assert not {"tools", "format", "response_format"} & payload.keys()
+        assert payload["messages"][1:] == history
+        assert (request.url.host == "api.groq.com") == (provider == "Groq")
+        msg = {"content": "Текстова відповідь."}
+        return httpx.Response(
+            200, json={"choices": [{"message": msg}]} if provider == "Groq" else {"message": msg}
+        )
+
+    async def check():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            reply = await free_reply(http, provider + " · sample", history)
+            assert reply == {"answer": "Текстова відповідь.", "truncated": False}
+            with pytest.raises(ValueError):
+                await free_reply(http, provider + " · sample", [{"role": "system", "content": "test"}])
+
+    asyncio.run(check())
