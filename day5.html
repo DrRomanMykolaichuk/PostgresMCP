@@ -695,6 +695,31 @@
         <section>
           <small>DATABASE SNAPSHOT</small>
           <h2 id="exists"></h2>
+          <div id="inspection" hidden>
+            <small
+              id="identity"
+              style="display: block; overflow-wrap: anywhere"
+            ></small>
+            <label for="namespace">Schema · readable / total</label>
+            <select
+              id="namespace"
+              style="
+                width: 100%;
+                font: inherit;
+                padding: 6px;
+                margin: 6px 0;
+                border: 1px solid #aac4ce;
+                border-radius: 6px;
+              "
+            ></select>
+            <button id="showTables" class="primary" style="padding: 7px 12px">
+              Show tables
+            </button>
+            <p
+              id="visibility"
+              style="font-size: 14px; overflow-wrap: anywhere"
+            ></p>
+          </div>
           <strong id="count"></strong>
           <div id="schema"></div>
           <h3>Tool calls · newest first</h3>
@@ -862,6 +887,8 @@
         body.password = $("pass").value;
         body.writes = $("writes").checked;
       }
+      $("kind").disabled = true;
+      $("saved").disabled = true;
       connecting = true;
       identify();
       note("Working…");
@@ -924,6 +951,8 @@
       } catch {
         note("Could not reach the local web server.", true);
       } finally {
+        $("kind").disabled = false;
+        $("saved").disabled = false;
         connecting = false;
         identify();
       }
@@ -1032,6 +1061,49 @@
         chart.append(bar);
       }
     }
+    $("namespace").onchange = () => send("inspect", $("namespace").value);
+    $("showTables").onclick = () => send("inspect", $("namespace").value);
+    function renderInspection() {
+      $("inspection").hidden = !s.exists || s.guided;
+      if (!s.exists || s.guided) return;
+      put("identity", s.dbIdentity + " · role " + s.dbUser);
+      const choices = s.namespaces || [];
+      const picker = $("namespace");
+      picker.replaceChildren();
+      for (const x of choices)
+        picker.add(
+          new Option(x.name + " · " + x.readable + " / " + x.total, x.name),
+        );
+      picker.value = s.namespace;
+      picker.disabled = s.busy || !choices.length;
+      $("showTables").disabled = s.busy || !picker.value;
+      const x = choices.find((item) => item.name === s.namespace);
+      const info = !x
+        ? "No matching user schema. Refresh databases."
+        : !x.usage
+          ? "Missing USAGE on this schema."
+          : !x.total
+            ? "No tables or views in this schema."
+            : !x.readable
+              ? "Objects exist but no SELECT access was detected."
+              : x.readable +
+                " of " +
+                x.total +
+                " tables and views have readable columns.";
+      put(
+        "visibility",
+        x
+          ? "USAGE: " +
+              (x.usage ? "yes" : "no") +
+              " · SELECT: " +
+              x.select_count +
+              "/" +
+              x.total +
+              ". " +
+              info
+          : info,
+      );
+    }
     function draw() {
       for (let k of ["agent", "mcp", "pg", "db", "error", "answer"])
         put(k, s[k]);
@@ -1041,6 +1113,7 @@
         !hasModels || ["Choosing tool", "Interpreting"].includes(s.agent);
       modelStatus();
       renderTools(s.inventory || []);
+      renderInspection();
       const picker = $("databases");
       const list = s.catalog || [];
       put(
@@ -1193,7 +1266,7 @@
               ? s.result.databases
                 ? "PostgreSQL databases"
                 : s.result.columns?.rows
-                  ? "Schema columns"
+                  ? "Schema columns · " + s.result.selected_schema
                   : "Query results"
               : s.details.params?.name ||
                 (s.guided
@@ -1202,24 +1275,26 @@
       );
       put(
         "note",
-        r.columns
-          ? r.truncated
-            ? "Partial results only"
-            : ""
-          : r.created
-            ? "Empty database created. Build the tables next."
-            : r.committed
-              ? "Changes committed. Check the database snapshot."
-              : r.inserted
-                ? r.inserted +
-                  " scores imported. Inspect individual gains next."
-                : s.exists
-                  ? "Choose a step or ask the agent."
-                  : s.guided
-                    ? "Start with Create database. A new run keeps earlier databases intact."
-                    : "Select a database from PostgreSQL.",
+        s.result.selected_schema && !rows.length
+          ? $("visibility").textContent || "No readable columns found."
+          : r.columns
+            ? r.truncated
+              ? "Partial results only"
+              : ""
+            : r.created
+              ? "Empty database created. Build the tables next."
+              : r.committed
+                ? "Changes committed. Check the database snapshot."
+                : r.inserted
+                  ? r.inserted +
+                    " scores imported. Inspect individual gains next."
+                  : s.exists
+                    ? "Choose a step or ask the agent."
+                    : s.guided
+                      ? "Start with Create database. A new run keeps earlier databases intact."
+                      : "Select a database from PostgreSQL.",
       );
-      if (r.columns) {
+      if (r.columns && (!s.result.selected_schema || rows.length)) {
         let table = document.createElement("table");
         for (let [i, row] of [r.columns, ...rows].entries()) {
           let tr = table.insertRow();
@@ -1473,7 +1548,7 @@
         return;
       }
       if (
-        ["ask", "analyse", "switch", "new"].includes(action) ||
+        ["ask", "analyse", "switch", "new", "inspect"].includes(action) ||
         typeof action === "number"
       ) {
         manual = "";

@@ -157,11 +157,43 @@ class Operations:
         return {"mode": self.mode, "databases": self.cfg.database_inventory()}
 
     @operation()
-    def inspect_schema(self, database: str, schema: str = "public") -> dict[str, Any]:
+    def inspect_schema(self, database: str, schema: str | None = "public") -> dict[str, Any]:
         """Discover schemas, tables, views, columns, constraints, foreign keys and indexes."""
         with self.cfg.connection(database) as c:
             c.execute("SET TRANSACTION READ ONLY")
+            # Report counts even for inaccessible namespaces, never their object names.
+            inventory = [
+                dict(
+                    name=name,
+                    usage=usage,
+                    total=total,
+                    select_count=readable,
+                    readable=readable if usage else 0,
+                )
+                for name, usage, total, readable in c.execute("""
+                    SELECT n.nspname, has_schema_privilege(n.oid,'USAGE'), count(r.oid),
+                           count(r.oid) FILTER (WHERE has_any_column_privilege(r.oid,'SELECT'))
+                    FROM pg_catalog.pg_namespace n
+                    LEFT JOIN pg_catalog.pg_class r ON r.relnamespace=n.oid
+                         AND r.relkind IN ('r','p','v','m','f')
+                    WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+                    GROUP BY n.oid,n.nspname ORDER BY n.nspname <> 'public',n.nspname
+                """)
+            ]
+            if schema is None:
+                schema = next(
+                    (item["name"] for item in inventory if item["readable"]),
+                    next((item["name"] for item in inventory if item["total"]), "public"),
+                )
+            db, role, port = c.execute(
+                "SELECT current_database(), current_user, inet_server_port()"
+            ).fetchone()
             return {
+                "connected_database": db,
+                "server_port": port,
+                "selected_schema": schema,
+                "inventory": inventory,
+                "current_user": role,
                 "schemas": result(
                     c.execute(
                         "SELECT schema_name FROM information_schema.schemata "
@@ -170,9 +202,19 @@ class Operations:
                 ),
                 "columns": result(
                     c.execute(
-                        """SELECT c.table_name,t.table_type,c.column_name,c.data_type,c.is_nullable
-                    FROM information_schema.columns c JOIN information_schema.tables t
-                    USING(table_schema,table_name) WHERE c.table_schema=%s ORDER BY 1,c.ordinal_position""",
+                        """SELECT r.relname AS table_name,
+                          CASE r.relkind WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'v' THEN 'VIEW'
+                            WHEN 'f' THEN 'FOREIGN' ELSE 'BASE TABLE' END AS table_type,
+                          a.attname AS column_name, pg_catalog.format_type(a.atttypid,a.atttypmod) AS data_type,
+                          CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END AS is_nullable
+                        FROM pg_catalog.pg_class r
+                        JOIN pg_catalog.pg_namespace n ON n.oid=r.relnamespace
+                        JOIN pg_catalog.pg_attribute a ON a.attrelid=r.oid
+                        WHERE n.nspname=%s AND r.relkind IN ('r','p','v','m','f')
+                          AND a.attnum>0 AND NOT a.attisdropped
+                          AND has_schema_privilege(n.oid,'USAGE')
+                          AND has_column_privilege(r.oid,a.attnum,'SELECT')
+                        ORDER BY r.relname,a.attnum""",
                         (schema,),
                     ),
                     500,
@@ -182,14 +224,17 @@ class Operations:
                         """SELECT r.relname,k.conname,pg_get_constraintdef(k.oid)
                     FROM pg_constraint k JOIN pg_class r ON r.oid=k.conrelid
                     JOIN pg_namespace n ON n.oid=r.relnamespace
-                    WHERE n.nspname=%s AND has_table_privilege(r.oid,'SELECT') ORDER BY 1,2""",
+                    WHERE n.nspname=%s AND has_schema_privilege(n.oid,'USAGE') AND has_table_privilege(r.oid,'SELECT') ORDER BY 1,2""",
                         (schema,),
                     )
                 ),
                 "indexes": result(
                     c.execute(
-                        """SELECT tablename,indexname,indexdef FROM pg_indexes
-                    WHERE schemaname=%s ORDER BY 1,2""",
+                        """SELECT tablename,indexname,indexdef FROM pg_catalog.pg_indexes i
+                    JOIN pg_catalog.pg_namespace n ON n.nspname=i.schemaname
+                    JOIN pg_catalog.pg_class r ON r.relnamespace=n.oid AND r.relname=i.tablename
+                    WHERE schemaname=%s AND has_schema_privilege(n.oid,'USAGE')
+                      AND has_table_privilege(r.oid,'SELECT') ORDER BY 1,2""",
                         (schema,),
                     )
                 ),

@@ -77,6 +77,10 @@ def fresh():
         log=[],
         inventory=[],
         tables={},
+        namespace=None,
+        namespaces=[],
+        dbUser="",
+        dbIdentity="",
         exists=None,
         rows=None,
         mcp="Idle",
@@ -241,7 +245,7 @@ def select_target(catalog, target):
     state.update(db=target, guided=False, busy=True, catalog=catalog)
 
 
-async def snapshot(client, chat):
+async def snapshot(client, chat, display=False):
     db = state["db"]
     state.update(pg="Checking", exists=None, tables={}, rows=None)
     data = await Client.call(client, "list_databases", {})
@@ -250,7 +254,21 @@ async def snapshot(client, chat):
     state.update(exists=exists, pg="Online")
     chat.observe("list_databases", {}, data)
     if exists:
-        schema = await Client.call(client, "inspect_schema", dict(database=db))
+        args = dict(database=db, schema=state["namespace"])
+        if state["guided"]:
+            args["schema"] = "public"
+        schema = await (
+            client.call("inspect_schema", args)
+            if display
+            else Client.call(client, "inspect_schema", args)
+        )
+        state.update(
+            namespace=schema["selected_schema"],
+            namespaces=schema["inventory"],
+            dbUser=schema["current_user"],
+            dbIdentity=f"{schema['connected_database']} · port {schema['server_port']}",
+        )
+        chat.namespace = state["namespace"]
         chat.observe("inspect_schema", {}, schema)
         state["tables"] = chat.schema
         if state["guided"] and "results" in chat.schema:
@@ -306,7 +324,7 @@ def resolve(selection, choices):
 
 async def run(action, prompt, selection="", target=None):
     try:
-        if action == "ask" or type(action) is int:
+        if action in ("ask", "inspect") or type(action) is int:
             state.update(
                 result={},
                 details={},
@@ -341,6 +359,11 @@ async def run(action, prompt, selection="", target=None):
             if action in ("ask", "analyse"):
                 models, _ = await discover(http, local=not selection.startswith("Groq · "))
                 model, groq = resolve(selection, models)
+            if action == "inspect":
+                if state["guided"] or target not in [item["name"] for item in state["namespaces"]]:
+                    raise ValueError("Refresh the schema list first.")
+                if state["namespace"] != target:
+                    state.update(namespace=target, session=secrets.token_hex(12))
             if action == "switch" and not isinstance(target, str):
                 raise ValueError("Choose a database")
             cfg, catalog = await asyncio.to_thread(config, target if action == "switch" else None)
@@ -386,8 +409,8 @@ async def run(action, prompt, selection="", target=None):
                             for t in client.tools.values()
                         ],
                     )
-                    await snapshot(client, chat)
-                    if action in ("check", "switch", "refresh"):
+                    await snapshot(client, chat, display=action in ("switch", "inspect"))
+                    if action in ("check", "switch", "refresh", "inspect"):
                         return
                     try:
                         if action == "ask":
@@ -608,6 +631,7 @@ async def page(request):
         "check",
         "new",
         "switch",
+        "inspect",
         "refresh",
         "ask",
         "analyse",
