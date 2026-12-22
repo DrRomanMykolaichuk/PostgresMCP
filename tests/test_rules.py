@@ -151,8 +151,10 @@ def test_vscode_task_targets():
 
     tasks = json.loads((ROOT / ".vscode/tasks.json").read_text())["tasks"]
     assert [t["label"][:2] for t in tasks] == [f"{i:02}" for i in range(1, 22)]
-    assert tasks[20]["args"] == ["day5.py"]
-    assert tasks[20]["dependsOn"] == tasks[0]["label"]
+    assert tasks[20]["args"] == ["prepare.py", "--web"]
+    assert tasks[20]["windows"]["args"] == ["-3.12", "prepare.py", "--web"]
+    assert (ROOT / "day5.py").is_file()
+    assert (ROOT / "day5.html").is_file()
     for i in (16, 18):
         assert tasks[i]["args"][:2] == ["agent.py", "--free"]
         assert "--focus" not in tasks[i]["args"]

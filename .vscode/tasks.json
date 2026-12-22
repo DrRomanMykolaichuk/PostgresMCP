@@ -472,12 +472,18 @@
     {
       "label": "21 | Day 5 - Open web lab",
       "type": "process",
-      "command": "${workspaceFolder}/.venv/bin/python",
+      "command": "python3.12",
       "args": [
-        "day5.py"
+        "prepare.py",
+        "--web"
       ],
       "windows": {
-        "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        "command": "py",
+        "args": [
+          "-3.12",
+          "prepare.py",
+          "--web"
+        ]
       },
       "options": {
         "cwd": "${workspaceFolder}"
@@ -488,8 +494,7 @@
         "panel": "dedicated",
         "focus": true,
         "clear": true
-      },
-      "dependsOn": "01 | Prepare or start PostgreSQL"
+      }
     }
   ],
   "inputs": [
