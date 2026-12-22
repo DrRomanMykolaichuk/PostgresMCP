@@ -1,4 +1,4 @@
-"""Free Ollama chat. The model chooses one discovered MCP tool per user turn."""
+"""Free model chat. The model chooses one discovered MCP tool per user turn."""
 
 import json
 import re
@@ -41,7 +41,7 @@ def require(test, message):
 
 
 class ToolConflict(ValueError):
-    """Ollama must reconsider the tool before any operation runs."""
+    """The model must reconsider the tool before any operation runs."""
 
     def __init__(self, sql):
         self.sql = sql
@@ -49,7 +49,8 @@ class ToolConflict(ValueError):
 
 
 class Chat:
-    def __init__(self, client, http, model, database, focus=None):
+    def __init__(self, client, http, model, database, focus=None, *, groq=None):
+        self.groq = groq
         ident(database)
         self.client = client
         self.http = http
@@ -63,6 +64,30 @@ class Chat:
         self.schema = {}
         self.created = False
         self.last_answer = None
+
+    async def complete(self, payload):
+        if not self.groq:
+            response = await self.http.post("http://127.0.0.1:11434/api/chat", json=payload)
+            response.raise_for_status()
+            return response.json()
+        url, headers = self.groq
+        messages = [dict(message) for message in payload["messages"]]
+        request = dict(
+            model=self.model,
+            messages=messages,
+            temperature=0,
+            max_completion_tokens=payload["options"]["num_predict"],
+        )
+        if "format" in payload:
+            messages[0]["content"] += "\nReturn one JSON object matching this schema: " + json.dumps(
+                payload["format"]
+            )
+            request["response_format"] = {"type": "json_object"}
+        response = await self.http.post(url, headers=headers, json=request)
+        if response.is_error:
+            raise ValueError(f"Groq HTTP {response.status_code}. Check GROQ_MODEL, API key and quota.")
+        choice = response.json()["choices"][0]
+        return {"message": choice["message"], "done_reason": choice.get("finish_reason")}
 
     async def generate(self, prompt, system, fields):
         properties = {}
@@ -79,9 +104,8 @@ class Chat:
             "required": list(fields),
             "additionalProperties": False,
         }
-        response = await self.http.post(
-            "http://127.0.0.1:11434/api/chat",
-            json={
+        body = await self.complete(
+            {
                 "model": self.model,
                 "stream": False,
                 "format": schema,
@@ -93,11 +117,9 @@ class Chat:
                     },
                     {"role": "user", "content": prompt},
                 ],
-            },
+            }
         )
-        response.raise_for_status()
-        body = response.json()
-        require(body.get("done_reason") != "length", "Truncated Ollama reply")
+        require(body.get("done_reason") != "length", "Truncated model reply")
         answer = json.loads(body["message"]["content"])
         require(isinstance(answer, dict) and answer.keys() == fields.keys(), "Wrong response fields")
         for name, options in fields.items():
@@ -127,7 +149,7 @@ class Chat:
             {"tool": [*choices, "clarify"]},
         )
         tool = decision["tool"]
-        print("OLLAMA TOOL", tool, flush=True)
+        print(("GROQ" if self.groq else "OLLAMA") + " TOOL", tool, flush=True)
         require(tool in choices, "Please request a single action available in this session")
         return tool
 
@@ -158,7 +180,7 @@ class Chat:
             f"Extract the literal first and last {key} and the named offsets for the {table} table. Copy each offset exactly as written. Do not add or calculate any numbers. Copy the constant text without quotes.",
             shape,
         )
-        print("OLLAMA RANGE", json.dumps(values), flush=True)
+        print(("GROQ" if self.groq else "OLLAMA") + " RANGE", json.dumps(values), flush=True)
         # Only user-supplied literals may be applied to an entire range.
         numbers = set(re.findall(r"(?<![\w.])-?\d+(?!\w)", prompt))
         for field, value in values.items():
@@ -192,7 +214,7 @@ class Chat:
             )
             .as_string()
         )
-        print("CLIENT | compiled a bounded range from Ollama parameters")
+        print("CLIENT | compiled a bounded range from model parameters")
         return statement
 
     async def arguments(self, tool, prompt, prior_sql=None):
@@ -246,7 +268,7 @@ class Chat:
                 {"action": list(ACTIONS), "persistence": ["commit", "rollback"]},
             )
             action = decision["action"]
-            print("OLLAMA CHANGE", json.dumps(decision), flush=True)
+            print(("GROQ" if self.groq else "OLLAMA") + " CHANGE", json.dumps(decision), flush=True)
             hint = "Write " + ACTIONS[action] + "."
             if action == "create_view":
                 hint += NUMERIC
@@ -271,7 +293,9 @@ class Chat:
                         "Choose consecutive_ids for a generated sequence with a first and last id. For single rows or explicitly enumerated records choose individual_rows.",
                         {"source": ["consecutive_ids", "individual_rows"]},
                     )
-                    print("OLLAMA SOURCE", json.dumps(source), flush=True)
+                    print(
+                        ("GROQ" if self.groq else "OLLAMA") + " SOURCE", json.dumps(source), flush=True
+                    )
                     if source["source"] == "consecutive_ids":
                         rendered = await self.range_insert(prompt, table)
             hint += (
@@ -290,7 +314,11 @@ class Chat:
                 )
             )["statement"]
         )
-        print("CLIENT SQL" if rendered else "OLLAMA SQL", json.dumps(sql), flush=True)
+        print(
+            "CLIENT SQL" if rendered else ("GROQ" if self.groq else "OLLAMA") + " SQL",
+            json.dumps(sql),
+            flush=True,
+        )
         mode = classify(sql)
         if (mode == "reader") != (tool in READ):
             raise ToolConflict(sql)
@@ -316,7 +344,7 @@ class Chat:
                 "Classify this PostgreSQL statement. INSERT with VALUES adds rows, UPDATE edits rows. Use create_view for CREATE VIEW.",
                 {"action": list(ACTIONS)},
             )
-            print("OLLAMA RECLASSIFY", json.dumps(revised))
+            print(("GROQ" if self.groq else "OLLAMA") + " RECLASSIFY", json.dumps(revised))
             require(isinstance(root, kinds[revised["action"]]), "SQL does not match the proposed change")
         if decision["persistence"] == "commit":
             require(
@@ -415,10 +443,9 @@ class Chat:
         # Structured output can terminate a quoted value in mid-sentence.
         # Only retry the prose, with no callable tools and no new database read.
         if not answer.endswith((".", "!", "?")) and not answer.startswith(("{", "[", "`")):
-            print("Incomplete comment. Asking Ollama for plain text only.", flush=True)
-            reply = await self.http.post(
-                "http://127.0.0.1:11434/api/chat",
-                json={
+            print("Incomplete comment. Asking the model for plain text only.", flush=True)
+            body = await self.complete(
+                {
                     "model": self.model,
                     "stream": False,
                     "options": {"temperature": 0, "seed": 42, "num_predict": 160},
@@ -435,10 +462,8 @@ class Chat:
                             + "\nGive a concise factual answer.",
                         },
                     ],
-                },
+                }
             )
-            reply.raise_for_status()
-            body = reply.json()
             if body.get("done_reason") == "length":
                 print("UNVERIFIED COMMENT | Truncated prose. Use the MCP rows.")
                 return
@@ -458,7 +483,11 @@ class Chat:
             print("UNVERIFIED COMMENT | Suppressed an unsupported number or SQL. Use the MCP rows.")
             return
         self.last_answer = answer
-        print("OLLAMA ANSWER", json.dumps(answer, ensure_ascii=False), flush=True)
+        print(
+            ("GROQ" if self.groq else "OLLAMA") + " ANSWER",
+            json.dumps(answer, ensure_ascii=False),
+            flush=True,
+        )
 
     async def turn(self, prompt):
         self.last_answer = None
@@ -468,7 +497,7 @@ class Chat:
         except ToolConflict as conflict:
             if tool == "explain":
                 raise
-            print("Tool mismatch. No MCP call yet. Requesting a new choice from Ollama.")
+            print("Tool mismatch. No MCP call yet. Requesting a new choice from the model.")
             tool = await self.choose("Execute this PostgreSQL statement: " + conflict.sql, rejected=tool)
             require(tool in {"transaction", "query"}, "No matching SQL tool selected")
             args = await self.arguments(tool, prompt, prior_sql=conflict.sql)
