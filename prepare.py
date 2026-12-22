@@ -1,5 +1,6 @@
 """Create a local venv once and start the isolated PostgreSQL instance."""
 
+import argparse
 import hashlib
 import os
 import subprocess
@@ -8,7 +9,7 @@ import venv
 from pathlib import Path
 
 
-def prepare():
+def prepare(workshop=False, database="research_lab"):
     root = Path(__file__).resolve().parent
     if sys.version_info[:2] != (3, 12):
         raise SystemExit("Use py -3.12 prepare.py on Windows or python3.12 prepare.py on Linux.")
@@ -25,8 +26,15 @@ def prepare():
     home = Path(os.environ.get("PGMCP_HOME", root / ".local")).resolve()
     command = "start" if (home / "db.json").exists() else "setup"
     subprocess.run([py, "manage.py", command], cwd=root, check=True)
-    print("Ready. Open a second terminal or run the VS Code server task.")
+    if workshop:
+        subprocess.run([py, "workshop.py", "prepare", "--database", database], cwd=root, check=True)
+    else:
+        print("Ready. Open a second terminal or run the VS Code server task.")
 
 
 if __name__ == "__main__":
-    prepare()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workshop", action="store_true", help="Prepare and test the 30-minute demo")
+    parser.add_argument("--database", default="research_lab")
+    args = parser.parse_args()
+    prepare(args.workshop, args.database)

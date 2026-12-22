@@ -149,14 +149,21 @@ def test_confirm_needs_interactive_operator(monkeypatch):
 def test_vscode_task_targets():
     from pgmcp.config import ROOT
 
-    tasks = json.loads((ROOT / ".vscode/tasks.json").read_text())["tasks"]
+    main = json.loads((ROOT / ".vscode/tasks.json").read_text())["tasks"]
+    assert [t["label"][:2] for t in main] == [f"{i:02}" for i in range(1, 6)]
+    assert main[0]["args"] == ["prepare.py", "--workshop", "--database", "${input:demoDatabase}"]
+    assert main[1]["args"] == ["server.py", "--mode", "administrator"]
+    assert main[2]["args"] == ["workshop.py", "chat"]
+    assert main[3]["args"] == ["workshop.py", "verify"]
+    assert main[4]["args"] == ["manage.py", "stop"]
+    tasks = json.loads((ROOT / "PostgresMCP-Advanced.code-workspace").read_text())["tasks"]["tasks"]
     assert [t["label"][:2] for t in tasks] == [f"{i:02}" for i in range(1, 21)]
     for i in (16, 18):
         assert tasks[i]["args"][:2] == ["agent.py", "--free"]
         assert "--focus" not in tasks[i]["args"]
     assert tasks[17]["args"] == ["-u", "-m", "tests.free_live"]
     assert tasks[18]["args"][-1] == tasks[19]["args"][-1] == "${input:labName}"
-    for task in tasks:
+    for task in main + tasks:
         if task["command"] == "ollama":
             assert task["args"] == ["pull", "llama3.2:3b"]
             continue

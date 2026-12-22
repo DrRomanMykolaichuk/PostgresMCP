@@ -1,0 +1,488 @@
+{
+  "folders": [
+    {
+      "path": "."
+    }
+  ],
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "01 | Prepare or start PostgreSQL",
+        "type": "process",
+        "command": "python3.12",
+        "args": [
+          "prepare.py"
+        ],
+        "windows": {
+          "command": "py",
+          "args": [
+            "-3.12",
+            "prepare.py"
+          ]
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "02 | MCP server - administrator",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "server.py",
+          "--mode",
+          "administrator"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "03 | Check MCP tools and databases",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "agent.py",
+          "--check"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "04 | Scripted rehearsal without AI - practice_lab",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "agent.py",
+          "--demo",
+          "--database",
+          "practice_lab"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "05 | Scripted fallback without AI - research_lab",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "agent.py",
+          "--demo",
+          "--step"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "06 | Verify synthetic data and A minus B independently",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "manage.py",
+          "verify"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "07 | Ollama - ask about research_lab",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "agent.py",
+          "--provider",
+          "ollama",
+          "--focus",
+          "inspect_schema,query"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "08 | Ollama - all server tools",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "agent.py",
+          "--provider",
+          "ollama"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "09 | MCP server - reader",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "server.py"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "10 | Stop PostgreSQL",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "manage.py",
+          "stop"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "11 | Install Ollama model - llama3.2:3b",
+        "type": "process",
+        "command": "ollama",
+        "args": [
+          "pull",
+          "llama3.2:3b"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "12 | Test Day 5 with Ollama - disposable lab",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "-m",
+          "tests.day5_live"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "13 | Live Day 5 with Ollama - research_lab",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "agent.py",
+          "--day5",
+          "--model",
+          "llama3.2:3b"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "14 | Live rehearsal with Ollama - practice_lab",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "agent.py",
+          "--day5",
+          "--database",
+          "practice_lab",
+          "--model",
+          "llama3.2:3b"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "15 | Allow a fresh database name",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "manage.py",
+          "allow",
+          "--database",
+          "${input:labName}"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "16 | Live Day 5 with Ollama - choose database",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "agent.py",
+          "--day5",
+          "--database",
+          "${input:labName}",
+          "--model",
+          "llama3.2:3b"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "17 | Free chat with Ollama - research_lab",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "agent.py",
+          "--free",
+          "--model",
+          "llama3.2:3b"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "18 | Test free chat - disposable Day 5",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "-u",
+          "-m",
+          "tests.free_live"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "19 | Free chat with Ollama - choose database",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "agent.py",
+          "--free",
+          "--model",
+          "llama3.2:3b",
+          "--database",
+          "${input:labName}"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      },
+      {
+        "label": "20 | Verify synthetic data - choose database",
+        "type": "process",
+        "command": "${workspaceFolder}/.venv/bin/python",
+        "args": [
+          "manage.py",
+          "verify",
+          "--database",
+          "${input:labName}"
+        ],
+        "windows": {
+          "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+        },
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated",
+          "focus": true,
+          "clear": true
+        }
+      }
+    ],
+    "inputs": [
+      {
+        "id": "labName",
+        "type": "promptString",
+        "description": "Allowed unused lab name, lowercase with underscores",
+        "default": "rehearsal_two"
+      }
+    ]
+  }
+}

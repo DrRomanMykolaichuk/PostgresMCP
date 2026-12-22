@@ -1,0 +1,43 @@
+name: Simple Day 5 with real Ollama
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, workshop/simple-day5]
+    paths:
+      - .github/workflows/simple.yml
+      - tests/simple_live.py
+      - tests/simple_prompts.py
+      - tests/day5_live.py
+      - pgmcp/**
+      - agent.py
+      - server.py
+      - manage.py
+      - prepare.py
+      - workshop.py
+      - examples/research_lab/scores.csv
+      - requirements.txt
+
+permissions:
+  contents: read
+
+jobs:
+  llama:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Start the real local CPU model on the disposable runner
+        run: |
+          docker run -d --name model -p 127.0.0.1:11434:11434 ollama/ollama
+          curl --fail --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:11434/
+          docker exec model ollama pull llama3.2:3b > pull.log 2>&1 || { tail -c 500 pull.log; exit 1; }
+          docker exec model ollama list
+      - name: Create, populate and query through the same free Chat as the demo
+        run: python -u -m tests.simple_live

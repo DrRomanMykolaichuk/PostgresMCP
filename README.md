@@ -1,107 +1,73 @@
 # PostgresMCP
 
-Control PostgreSQL through a local MCP server. Inspect schemas, create databases, run SQL, import CSV or JSON, review transactions, manage roles and restore a backup. An independent terminal agent works with Ollama or Groq. The model never needs a database password.
+**Create a database → create two tables → load data → ask questions.**
 
-**[Day 5 у вільному чаті](docs/DAY5-FREE-UK.md)** · [Керована демонстрація](docs/DAY5-UK.md) · [Протокол вільного чату](docs/DAY5-FREE-TRACE.md) · [Operator guide](docs/OPERATIONS.md) · [Test scope](docs/TESTING.md)
+A 30-minute demonstration of a local AI agent working with PostgreSQL through MCP. Type ten natural-language requests: create a database, create two related tables, load ten synthetic records, and run four queries with short explanations from the agent.
 
-## From a fresh clone to a running lab
+**[Instructor guide · Українською](docs/DEMO-30-UK.md)** · **[10 prompts · English](docs/DEMO-PROMPTS-EN.md)** · [Test scope and results](docs/TESTING.md)
 
-Use Python 3.12 x64 and an ordinary user account. Docker and a system PostgreSQL service are optional. First run needs internet to install packages. On Linux the native binaries require libxml2.so.2. On systems without that ABI set PGMCP_BIN to a compatible PostgreSQL 17 bin directory. The lab bundles a third-party distribution of PostgreSQL 17.11 via [postgresql-binaries](https://pypi.org/project/postgresql-binaries/17.11.0/). Keep this isolated cluster for approved test data.
+## Start in VS Code
 
-## Day 5 with real Ollama
+Install **Python 3.12 x64**, **VS Code** and **[Ollama](https://ollama.com/download)**. Start Ollama, then open the project folder in VS Code. If you already have the repository, update `main` through **Source Control → … → Pull**. Restart VS Code if you installed Ollama while the editor was open.
 
-Open the project folder in VS Code. Choose **Terminal → Run Task…** for each number. Install [Ollama](https://ollama.com/download) first and make sure its local service is running.
+Docker and a separately installed PostgreSQL service are not required. Initial preparation needs internet access. Use an ordinary user account. On Linux, the bundled PostgreSQL binaries require `libxml2.so.2`; see the [operator guide](docs/OPERATIONS.md) for a compatible PostgreSQL 17 installation.
 
-| Goal | VS Code tasks |
-|---|---|
-| Free chat with a fresh target | **01** prepare → **11** pull Llama 3.2 3B → **18** test on a disposable cluster → **02** administrator → **03** check targets → **17** type requests → **06** verify |
-| Repeat free chat | **15** allow a new name, restart **02**, choose the name in **19** and verify it in **20**. |
-| Guided preflight with a disposable database | **01** prepare Python and PostgreSQL → **11** pull Llama 3.2 3B → **12** run the live test |
-| Teach from an empty database | **02** keep the administrator server open → **03** check targets → **13** live guided session → **06** verify |
-| Rehearse with operator approval | Use **14** in place of 13 for a fresh practice_lab. |
-| Repeat using another name | **15** allow a name, restart 02, then **16** choose that name. |
-| Ask independent questions | **07** offers read tools. **08** exposes all tools in the active server mode. |
-| Fallback without a model | **04** and **05** run the scripted exercise only. |
+Choose **Terminal → Run Task…** or **Ctrl+Shift+P → Tasks: Run Task**.
 
-For **free chat** start task **17** and type one request per turn. For example, ask “Which databases are available to me, and which already exist?” followed by “Create a new database named research_lab.” The client asks Ollama to choose a supported tool from the live MCP inventory and then to supply its arguments. The database is pinned to the launch target. Ollama proposes SQL and transaction decisions. For integer ranges, the client compiles a bounded insert from model-provided parameters. For previews, it can append a returning clause. Confirm each write separately on the server. There is no lesson state machine or automatic write replay. Your existing database is accessible in this mode, so always check the target before approving changes.
+| Task | When | What it does |
+|---|---|---|
+| **01 Prepare and rehearse** | Before the session | Prepares Python and PostgreSQL, installs `llama3.2:3b` if missing, remembers your database name, and rehearses the ten requests in a disposable database. |
+| **02 Start MCP server** | Start the demonstration | Opens the separate MCP server. Keep its terminal visible for write approvals. |
+| **03 Chat with the database** | Work with the agent | Opens free chat using the database name saved during preparation. Paste one prompt at a time. |
+| **04 Verify demo data** | After the ten prompts | Independently checks the two tables, relationship and all ten synthetic records. |
+| **05 Stop PostgreSQL** | Finish | Stops the local PostgreSQL cluster after you have closed the agent and server. |
 
-Run `python -m tests.free_live` to reproduce the isolated test. For the actual conversation, start `python server.py --mode administrator` in one terminal and `python agent.py --free --model llama3.2:3b` in another, using the project virtual environment. Add `--database my_lab` to the agent for another allowlisted database. Use `/tools`, `/reset` or `/quit`. See the [free chat guide](docs/DAY5-FREE-UK.md) and [observed prompts and SQL](docs/DAY5-FREE-TRACE.md).
+In task **01**, enter a fresh database name; the default is `research_lab`. Preparation does **not** create the demonstration database. Wait for the isolated rehearsal to finish with **`SIMPLE PASS 10`**. This is the result to obtain on your presentation computer; see [TESTING.md](docs/TESTING.md) for recorded checks and their scope.
 
-The **guided** client puts a natural-language prompt on screen. Press Enter to send it or rephrase the same task. Ollama generates SQL and arguments using structured output. The lesson constrains operations and selects the transaction policy. For the 20-row batch, the model extracts five parameters and the client builds the INSERT. The operator approves writes at the server. Tasks **07–08** use the provider's native tool calling interface. The **scripted** fallback has no inference. See [observed behavior, failures and limitations](docs/TESTING.md).
+During the demonstration, run **02**, then **03**. Put the two terminal panes side by side: agent on the left, server on the right. Open the [English prompt card](docs/DEMO-PROMPTS-EN.md) beside them.
 
-Task 12 starts a fresh temporary cluster, a real MCP HTTP service and a live model client. A test operator approves only lab operations inside that process. It never grants automated approval to the interactive server. To repeat from the project venv, run `python -m tests.day5_live`. Append `--questions` to test two audience questions in free mode as well. The following manual examples demonstrate guided practice. They assume you already ran `ollama pull llama3.2:3b` once.
+## The ten requests
 
-### PowerShell
+| Stage | Prompts | Visible result |
+|---|---|---|
+| Create | 1–4 | An empty database, `cohorts` and `results`, and their foreign-key relationship. |
+| Fill | 5–6 | Groups A and B, then ten observations from `scores.csv`. |
+| Read and analyse | 7–10 | Original records, group averages, a filtered selection and the three largest gains. |
 
-In terminal 1 run the following from the project root.
+The agent offers six supported MCP tools: list databases, create a database, inspect a schema, query, change data and import a file. Ollama chooses a tool and supplies its arguments using structured output; the client makes the real MCP call. The prompt card does not automatically execute a lesson. Enter your own questions when you want to explore further, using one action per request.
 
-```powershell
-py -3.12 prepare.py
-.\.venv\Scripts\python.exe server.py --mode administrator
-```
+Five requests write data: **1, 2, 3, 5 and 6**. For each, review the proposed operation in the **server terminal** and enter its displayed four-digit code there to approve it. An empty Enter denies it. Read queries do not require approval.
 
-In terminal 2 use the same project folder.
+For a query, compare the actual returned `columns` and `rows` with the agent's explanation. A fluent answer is not an independent check. Task **04** reads PostgreSQL separately and checks the data against the fixture. Its success marker is **`SIMPLE DATA PASS | verified 10 synthetic rows`**.
 
-```powershell
-$python = ".\.venv\Scripts\python.exe"
-& $python agent.py --check
-& $python agent.py --day5 --database practice_lab
-& $python manage.py verify --database practice_lab
-```
+### Reference values
 
-### Linux (Ubuntu 24.04)
+These values are calculated from the [synthetic CSV](examples/research_lab/scores.csv); they are not results of an educational experiment.
 
-```bash
-# Terminal 1
-python3.12 prepare.py
-.venv/bin/python server.py --mode administrator
-```
+| Group | Records | Mean gain (`post_test - pre_test`) |
+|---|---:|---:|
+| A | 5 | 22.0 |
+| B | 5 | 7.8 |
 
-```bash
-# Terminal 2
-.venv/bin/python agent.py --check
-.venv/bin/python agent.py --day5 --database practice_lab
-.venv/bin/python manage.py verify --database practice_lab
-```
+The filter in prompt 9 returns IDs **1–5**, all in A. The top three in prompt 10 are IDs **1, 2, 3**, with gains **23, 23, 22**. The final dataset contains **10 records**.
 
-Review each change in the **server terminal**. Type its four-digit code there or press Enter to deny. The live lab requires Ollama with `llama3.2:3b` installed. It checks ten synthetic scores, rolls back an update, commits it, restores the original data, adds 20 records for C, grants a reviewer read access and checks a query plan. With no model, replace `--day5` with `--demo --extended`. Every run needs a fresh database name. Keep `research_lab` for the live session.
+## Repeat or finish
 
-## Native provider tool calling (tasks 07 and 08)
+To finish, type `/quit` in the agent, stop the server with **Ctrl+C**, then run task **05**. Data remains on disk.
 
-With Ollama running and a tool-capable model installed, run these commands after rehearsal. Here and below `python` is the interpreter in `.venv`.
+For another demonstration from an empty database, close the agent and server, run **01** with a new name such as `rehearsal_two`, then run **02 → 03**. Change the database name in the first prompt to match. Chat and verification use the remembered name. Existing databases are not deleted.
 
-```bash
-ollama pull llama3.2:3b
-python agent.py --database practice_lab --focus inspect_schema,query
-```
+The free agent keeps confirmed schema metadata, not a complete conversation history. Name the table and fields in follow-up questions. If a write fails or is interrupted, inspect the current data before sending it again.
 
-> Use query in practice_lab. Read group_id, n and mean_gain from learning_gains. What is A minus B?
+## Further capabilities
 
-Look for **AI tool request**, **MCP tools/call** and actual returned rows. Compare them with the final answer. Each prompt starts a fresh conversation. The agent caps calls per prompt and stops on errors. Use `/quit` to exit. Omit `--focus` for all tools available in the current server mode. Use `--ask "your question"` for a single turn. For Groq, set a key privately using `.env.example` as a template. Then use `python agent.py --database practice_lab --provider groq --allow-cloud`. Prompts, tool descriptions and results are sent to Groq. Always review data sharing first.
+The PostgreSQL MCP server also supports broader administration, data transfer and maintenance. The original extended exercises are available through **File → Open Workspace from File… → [PostgresMCP-Advanced.code-workspace](PostgresMCP-Advanced.code-workspace)**. That workspace retains the old task numbering used in the [extended free-chat guide](docs/DAY5-FREE-UK.md) and [guided lesson](docs/DAY5-UK.md).
 
-## How the pieces fit
-
-```mermaid
-flowchart TD
-    User["Operator"] --> Agent["agent.py"]
-    Agent <-->|Tool selection and answers| Model["Ollama or Groq"]
-    Agent <-->|MCP over loopback HTTP| Server["server.py"]
-    Host["Local stdio host"] <-->|Reader only| Server
-    Server --> Policy["Role and SQL checks"]
-    Policy --> Read["Read request"]
-    Policy --> Approval["Change review in server terminal"]
-    User --> Approval
-    Read --> DB[("PostgreSQL")]
-    Approval -->|Approved| DB
-```
-
-The service code in [pgmcp](pgmcp) is independent of the teaching dataset. The [research lab](examples/research_lab) contains the fixture, guided prompts, live checks and scripted fallback. [manage.py](manage.py) handles isolated cluster setup, lifecycle and verification. The MCP server uses 127.0.0.1 port 8765. The lab database uses port 55432. The operator can add target names with `python manage.py allow --database my_lab` followed by a server restart.
-
-### Stop and restart
-
-Exit the agent, decline outstanding requests and stop the server with Ctrl+C. Use `python manage.py stop` or VS Code task **10** to stop PostgreSQL without deleting data. On the next run use `python manage.py start` or task **01**. For normal analysis start `python server.py` in its default reader mode. The administrator profile is intended for the isolated lab.
+For deployment choices and operations, read the [operator guide](docs/OPERATIONS.md). For live-model evidence, simulated-provider checks and limitations, read [TESTING.md](docs/TESTING.md).
 
 ## Development
+
+Use Python 3.12 in the project virtual environment:
 
 ```bash
 python -m pip install -r requirements-dev.txt
@@ -109,5 +75,3 @@ python -m pytest -q
 ruff check .
 ruff format --check .
 ```
-
-The test suite creates its own temporary PostgreSQL cluster. See [test coverage and limitations](docs/TESTING.md) before using the project beyond a workshop. For Docker Compose, existing installations, permissions, backup and restore follow the [operator guide](docs/OPERATIONS.md).
