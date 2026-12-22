@@ -2,28 +2,6 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "21 | Day 5 - Open web lab",
-      "type": "process",
-      "command": "${workspaceFolder}/.venv/bin/python",
-      "args": [
-        "day5.py"
-      ],
-      "windows": {
-        "command": "${workspaceFolder}/.venv/Scripts/python.exe"
-      },
-      "options": {
-        "cwd": "${workspaceFolder}"
-      },
-      "problemMatcher": [],
-      "presentation": {
-        "reveal": "always",
-        "panel": "dedicated",
-        "focus": true,
-        "clear": true
-      },
-      "dependsOn": "01 | Prepare or start PostgreSQL"
-    },
-    {
       "label": "01 | Prepare or start PostgreSQL",
       "type": "process",
       "command": "python3.12",
@@ -490,6 +468,28 @@
         "focus": true,
         "clear": true
       }
+    },
+    {
+      "label": "21 | Day 5 - Open web lab",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/bin/python",
+      "args": [
+        "day5.py"
+      ],
+      "windows": {
+        "command": "${workspaceFolder}/.venv/Scripts/python.exe"
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true,
+        "clear": true
+      },
+      "dependsOn": "01 | Prepare or start PostgreSQL"
     }
   ],
   "inputs": [
@@ -501,4 +501,3 @@
     }
   ]
 }
-
