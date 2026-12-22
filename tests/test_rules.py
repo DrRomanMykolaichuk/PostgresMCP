@@ -150,7 +150,9 @@ def test_vscode_task_targets():
     from pgmcp.config import ROOT
 
     tasks = json.loads((ROOT / ".vscode/tasks.json").read_text())["tasks"]
-    assert [t["label"][:2] for t in tasks] == [f"{i:02}" for i in range(1, 21)]
+    assert [t["label"][:2] for t in tasks] == [f"{i:02}" for i in range(1, 22)]
+    assert tasks[20]["args"] == ["day5.py"]
+    assert tasks[20]["dependsOn"] == tasks[0]["label"]
     for i in (16, 18):
         assert tasks[i]["args"][:2] == ["agent.py", "--free"]
         assert "--focus" not in tasks[i]["args"]
