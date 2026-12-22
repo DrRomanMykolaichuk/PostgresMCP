@@ -376,3 +376,93 @@ def test_incomplete_sentence_retries_prose_without_model_tools_or_mcp():
     assert len(server.calls) == 1 and len(requests) == 4
     assert "tools" not in requests[-1] and "format" not in requests[-1]
     assert "total = 2" in requests[-1]["messages"][-1]["content"]
+
+
+def test_explicit_save_reconsiders_model_persistence_before_one_mcp_call():
+    statement = "CREATE TABLE measurements (id integer PRIMARY KEY)"
+    prompt = "Create a table named measurements with id as an integer primary key. Save it."
+    server, requests, run = conversation(
+        [
+            {"tool": "transaction"},
+            {"action": "create_table", "persistence": "rollback"},
+            {"persistence": "commit"},
+            {"statement": statement},
+        ]
+    )
+
+    async def approved(tool, args):
+        # The server receives one proposal only after the model revises it.
+        assert len(requests) == 4
+        server.calls.append((tool, args))
+        return {"committed": True}
+
+    server.call = approved
+    chat = asyncio.run(run(prompt))
+    assert server.calls == [
+        ("transaction", {"database": "sandbox", "statements": [statement], "commit": True})
+    ]
+    assert set(requests[2]["format"]["properties"]["persistence"]["enum"]) == {
+        "commit",
+        "rollback",
+    }
+    assert requests[2]["messages"][-1]["content"] == prompt
+    assert "tools" not in requests[2]
+    assert chat.schema == {"measurements": ["id"]}
+
+
+def test_repeated_rollback_for_requested_save_stops_before_sql_or_mcp():
+    server, requests, run = conversation(
+        [
+            {"tool": "transaction"},
+            {"action": "create_table", "persistence": "rollback"},
+            {"persistence": "rollback"},
+        ]
+    )
+    with pytest.raises(ValueError, match="did not propose the requested save"):
+        asyncio.run(run("Create measurements with an integer id. Save it."))
+    assert len(requests) == 3
+    assert not server.calls
+
+
+@pytest.mark.parametrize(
+    "negation",
+    [
+        "Do not save.",
+        "Don't save.",
+        "Don’t commit.",
+        "Never persist.",
+        "Without saving.",
+        "Do not persist.",
+        "Не збережи.",
+        "Без збереження.",
+    ],
+)
+@pytest.mark.parametrize("persistence", ["rollback", "commit"])
+def test_no_save_intent_cannot_trigger_commit_or_persistence_retry(negation, persistence):
+    statement = "CREATE TABLE measurements (id integer PRIMARY KEY)"
+    server, requests, run = conversation(
+        [
+            {"tool": "transaction"},
+            {"action": "create_table", "persistence": persistence},
+            {"statement": statement},
+        ]
+    )
+
+    async def rolled_back(tool, args):
+        server.calls.append((tool, args))
+        return {"committed": False}
+
+    server.call = rolled_back
+    prompt = "Create measurements with an integer primary key id. " + negation
+    if persistence == "commit":
+        with pytest.raises(ValueError, match="Conflicting persistence"):
+            asyncio.run(run(prompt))
+        assert len(requests) == 3
+        assert not server.calls
+        return
+    chat = asyncio.run(run(prompt))
+    assert len(requests) == 3
+    assert server.calls == [
+        ("transaction", {"database": "sandbox", "statements": [statement], "commit": False})
+    ]
+    assert not chat.schema

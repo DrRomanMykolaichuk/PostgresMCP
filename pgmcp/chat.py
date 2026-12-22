@@ -33,6 +33,11 @@ ACTIONS = {
 
 READ = {"query", "explain"}
 NUMERIC = " Use COUNT(*) for a count and AVG on the subtraction for an average gain. For a difference of values in two distinct rows, subtract two scalar subqueries. Use ordinary columns, no JSON formatting."
+PREVIEW = (
+    r"\b(preview|rollback|roll back|roll it back|without (?:saving|committing|persisting)|"
+    r"(?:do not|don['’]t|never) (?:save|commit|persist)|відкат\w*|відкот\w*|"
+    r"не (?:зберігай\w*|зберігати|збережи|зберегти)|без збереження)\b"
+)
 
 
 def require(test, message):
@@ -248,6 +253,22 @@ class Chat:
             )
             action = decision["action"]
             print("OLLAMA CHANGE", json.dumps(decision), flush=True)
+            if (
+                decision["persistence"] == "rollback"
+                and re.search(r"\b(save|commit|persist|збережи|зберегти)\b", prompt, re.I)
+                and not re.search(PREVIEW, prompt, re.I)
+            ):
+                print("Persistence mismatch. Asking Ollama to reconsider before any MCP call.")
+                revised = await self.generate(
+                    prompt,
+                    "Choose commit when the user explicitly asks to save or persist a change. "
+                    "Choose rollback only when the user asks for a preview or not to save. "
+                    "Your first proposal was rollback; check it against the user's request.",
+                    {"persistence": ["commit", "rollback"]},
+                )
+                require(revised["persistence"] == "commit", "Model did not propose the requested save")
+                decision["persistence"] = revised["persistence"]
+                print("OLLAMA PERSISTENCE", json.dumps(revised), flush=True)
             hint = "Write " + ACTIONS[action] + "."
             if action == "create_view":
                 hint += NUMERIC
@@ -321,11 +342,7 @@ class Chat:
             require(isinstance(root, kinds[revised["action"]]), "SQL does not match the proposed change")
         if decision["persistence"] == "commit":
             require(
-                not re.search(
-                    r"\b(preview|rollback|roll back|roll it back|without saving|do not save|without committing|do not commit|відкат\w*|відкот\w*|не зберігай|без збереження)\b",
-                    prompt,
-                    re.I,
-                ),
+                not re.search(PREVIEW, prompt, re.I),
                 "Conflicting persistence. Ask for a rollback only.",
             )
         if isinstance(root, ast.UpdateStmt):

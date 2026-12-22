@@ -15,13 +15,13 @@ Create a new database named research_lab.
 ## 2. Create the group table
 
 ```text
-Create a table named cohorts with one column: group_id, a text primary key.
+Create a table named cohorts with one column: group_id, a text primary key. Save it.
 ```
 
 ## 3. Create the results table
 
 ```text
-Create a table named results with id as an integer primary key, group_id as a required text foreign key referencing cohorts(group_id), and pre_test and post_test as required integer scores.
+Create a table named results with id as an integer primary key, group_id as a required text foreign key referencing cohorts(group_id), and pre_test and post_test as required integer scores. Save it.
 ```
 
 ## 4. Inspect the structure
