@@ -1,5 +1,19 @@
 # PostgresMCP
 
+## Day 5 · вебдемонстрація за 30 хвилин
+
+У VS Code відкрийте корінь репозиторію з Python 3.12. **Terminal → Run Task… → 21 | Day 5 - Open web lab** виконує підготовку 01 та відкриває [локальну сторінку](http://127.0.0.1:8787). Для роботи з моделлю заздалегідь запустіть Ollama та завантажте llama3.2:3b через завдання 11. Окремо запускати 02 і 17 не потрібно. Після запуску Ollama натисніть **Check services**.
+
+| Час | Дії викладача |
+|---|---|
+| 0–5 хв | Поясніть три індикатори. MCP працює в цьому ж процесі через транспорт у пам’яті. Idle між запитами є нормальним станом. |
+| 5–12 хв | Create database → Build two tables → Import 10 scores. Перед кожною зміною перегляньте дію та натисніть Approve change протягом 120 с. Покажіть кількість записів до та після імпорту. |
+| 12–20 хв | Inspect scores. Запитайте, яка група покращила результат більше. Compare gains дає 22,0 і 7,8 бала. Count gains ≥ 10 дає 5 і 1 учасника відповідно. Дані синтетичні. |
+| 20–28 хв | Explain with Ollama коментує поточну вибірку. У полі Ask the agent надішліть готове запитання про середній підсумковий бал. Розкрийте Inspect MCP request & response і перевірте вибір інструмента та SQL. |
+| 28–30 хв | Обговоріть різницю між підсумковим балом і приростом. За відсутності моделі всі шість керованих кроків працюють через MCP. |
+
+Сторінка розрахована на одного оператора та локальний навчальний кластер. Стан оновлюється після запиту або Check services. New run обирає нове ім’я, попередні бази залишаються на диску. Для завершення зупиніть завдання 21, потім виконайте 10 для PostgreSQL. Для окремої перевірки на одноразовому кластері запустіть tests/web_smoke.py з Playwright та Chromium при відкритій сторінці. Тест автоматично підтверджує три навчальні зміни.
+
 Control PostgreSQL through a local MCP server. Inspect schemas, create databases, run SQL, import CSV or JSON, review transactions, manage roles and restore a backup. An independent terminal agent works with Ollama or Groq. The model never needs a database password.
 
 **[Day 5 у вільному чаті](docs/DAY5-FREE-UK.md)** · [Керована демонстрація](docs/DAY5-UK.md) · [Протокол вільного чату](docs/DAY5-FREE-TRACE.md) · [Operator guide](docs/OPERATIONS.md) · [Test scope](docs/TESTING.md)
@@ -111,3 +125,4 @@ ruff format --check .
 ```
 
 The test suite creates its own temporary PostgreSQL cluster. See [test coverage and limitations](docs/TESTING.md) before using the project beyond a workshop. For Docker Compose, existing installations, permissions, backup and restore follow the [operator guide](docs/OPERATIONS.md).
+

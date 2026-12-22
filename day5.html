@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>PostgresMCP · Day 5</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f2f5f8;
+      color: #172c43;
+      font: 16px/1.45 system-ui;
+    }
+    main {
+      max-width: 1400px;
+      margin: auto;
+      padding: 20px 3%;
+    }
+    header,
+    .row,
+    .bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header {
+      background: #112940;
+      color: white;
+      padding: 15px 4%;
+    }
+    strong {
+      font-size: 21px;
+    }
+    small,
+    label {
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: 0.04em;
+      color: #536882;
+    }
+    header small {
+      color: #8de4ce;
+    }
+    button,
+    input {
+      font: inherit;
+      border: 1px solid #cdd9e2;
+      padding: 10px 14px;
+      border-radius: 9px;
+      background: white;
+      color: inherit;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover:enabled {
+      border-color: #008577;
+      background: #eafffa;
+      color: #085749;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    header button {
+      background: #203c56;
+      border-color: #48617a;
+      font-size: 14px;
+    }
+    .right {
+      margin-left: auto;
+    }
+    .primary {
+      background: #006f66;
+      color: white;
+      border-color: #006f66;
+    }
+    .grid,
+    .flow {
+      display: grid;
+      gap: 16px;
+      grid-template-columns: 270px minmax(0, 1fr) 270px;
+    }
+    .flow {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      margin: 0 0 16px;
+    }
+    section,
+    .flow > div,
+    dialog {
+      background: white;
+      border: 1px solid #dbe3ea;
+      border-radius: 14px;
+      padding: 18px;
+      min-width: 0;
+    }
+    .flow > div {
+      padding: 12px 18px;
+      border-left: 5px solid #169181;
+    }
+    .flow b {
+      display: block;
+      font-size: 19px;
+      overflow-wrap: anywhere;
+    }
+    .flow .off {
+      border-color: #cc8a32;
+    }
+    h2 {
+      font-size: 21px;
+      margin: 0 0 12px;
+    }
+    h3 {
+      font-size: 16px;
+      margin: 16px 0 6px;
+    }
+    nav button {
+      width: 100%;
+      display: block;
+      text-align: left;
+      margin: 8px 0;
+      font-size: 15px;
+      padding: 11px 8px;
+    }
+    nav button.done {
+      color: #006f66;
+      background: #effaf7;
+    }
+    form {
+      margin-top: 16px;
+    }
+    input {
+      min-width: 0;
+      flex: 1;
+    }
+    pre,
+    #schema,
+    #history {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font: 14px/1.55 monospace;
+    }
+    pre {
+      background: #eff4f7;
+      padding: 12px;
+      max-height: 38vh;
+      overflow: auto;
+    }
+    summary {
+      cursor: pointer;
+      margin-top: 14px;
+    }
+    #out {
+      overflow: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 15px;
+    }
+    td,
+    th {
+      text-align: left;
+      padding: 6px 9px;
+      border-bottom: 1px solid #e2e9ef;
+    }
+    th {
+      background: #eef4f8;
+    }
+    #chart {
+      margin: 15px 0;
+    }
+    .bar {
+      margin: 14px 0;
+      font-size: 18px;
+    }
+    .track {
+      flex: 1;
+      background: #eef3f6;
+      border-radius: 6px;
+    }
+    .fill {
+      height: 32px;
+      background: #008878;
+      border-radius: 6px;
+    }
+    .bar:nth-child(even) .fill {
+      background: #4964c4;
+    }
+    #answer,
+    #note {
+      background: #e6f6f2;
+      padding: 14px;
+      border-radius: 9px;
+    }
+    #error {
+      background: #ffe9df;
+      color: #872d08;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    p:empty,
+    #error:empty {
+      display: none;
+    }
+    dialog {
+      width: min(640px, 94%);
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: #0a2039ab;
+    }
+    #history {
+      max-height: 210px;
+      overflow: auto;
+    }
+    #count {
+      font-size: 26px;
+    }
+    #schema {
+      color: #30615d;
+    }
+    #busy {
+      color: #95f1db;
+    }
+    body:has(#busy:not(:empty)) header {
+      box-shadow: 0 4px #18bc9d;
+    }
+    @media (max-width: 1100px) {
+      .grid {
+        grid-template-columns: 235px minmax(0, 1fr);
+      }
+      aside {
+        grid-column: 1/-1;
+      }
+    }
+    @media (max-width: 720px) {
+      .grid,
+      .flow {
+        grid-template-columns: 1fr;
+      }
+      .row,
+      header {
+        flex-wrap: wrap;
+      }
+      input {
+        flex-basis: 100%;
+      }
+      main {
+        padding: 10px;
+      }
+      .flow {
+        gap: 5px;
+      }
+      .flow b {
+        display: inline;
+        font-size: 15px;
+      }
+    }
+  </style>
+  <header>
+    <strong>PostgresMCP</strong><small>DAY 05 / LIVE LAB</small
+    ><span id="busy" role="status"></span
+    ><button class="right" id="check">↻ Check services</button
+    ><button id="new">＋ New run</button>
+  </header>
+  <main>
+    <div class="flow">
+      <div id="modelBox">
+        <label>01 &nbsp; AGENT →</label><b id="agent"></b
+        ><span id="model"></span>
+      </div>
+      <div>
+        <label>02 &nbsp; MCP SERVER →</label><b id="mcp"></b
+        ><span id="tools"></span>
+      </div>
+      <div>
+        <label>03 &nbsp; POSTGRESQL</label><b id="pg"></b><span id="db"></span>
+      </div>
+    </div>
+    <div id="error" role="alert"></div>
+    <div class="grid">
+      <section>
+        <small>GUIDED · NO MODEL</small>
+        <h2>Workshop steps</h2>
+        <nav></nav>
+        <small>Review each write. Read queries run immediately.</small>
+      </section>
+      <section>
+        <small>SYNTHETIC TEST SCORES</small>
+        <h2 id="title">Which group improved more?</h2>
+        <p id="note"></p>
+        <div id="chart"></div>
+        <div id="out"></div>
+        <p id="answer"></p>
+        <button id="analyse">Explain with Ollama</button>
+        <details>
+          <summary>Inspect MCP request & response</summary>
+          <pre id="raw"></pre>
+        </details>
+      </section>
+      <aside>
+        <section>
+          <small>DATABASE SNAPSHOT</small>
+          <h2 id="exists"></h2>
+          <strong id="count"></strong>
+          <div id="schema"></div>
+          <h3>Tool calls · newest first</h3>
+          <div id="history"></div>
+        </section>
+      </aside>
+    </div>
+    <section style="margin-top: 16px">
+      <strong>Ask the agent</strong> &nbsp;
+      <small>Ollama chooses one MCP tool per request</small>
+      <form class="row">
+        <input
+          id="prompt"
+          aria-label="Question"
+          maxlength="1500"
+          required
+          value="Compare the average post_test score by group_id in results."
+        /><button class="primary" id="ask">Send request →</button>
+      </form>
+    </section>
+  </main>
+  <dialog>
+    <small>OPERATOR REVIEW · EXPIRES IN 120 S</small>
+    <h2>Allow this database change?</h2>
+    <pre id="review"></pre>
+    <div class="row">
+      <button id="deny">Cancel</button
+      ><button id="approve" class="primary right">Approve change</button>
+    </div>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      put = (id, v) => ($(id).textContent = v),
+      dialog = document.querySelector("dialog");
+    const steps = [
+      "Create database",
+      "Build two tables",
+      "Import 10 scores",
+      "Inspect scores",
+      "Compare gains",
+      "Count gains ≥ 10",
+    ];
+    let s = {},
+      pending = false,
+      timer;
+    const buttons = steps.map((name, i) => {
+      let b = document.createElement("button");
+      b.onclick = () => send(i);
+      document.querySelector("nav").append(b);
+      return b;
+    });
+    function draw() {
+      for (let k of ["agent", "mcp", "pg", "db", "error", "answer"])
+        put(k, s[k]);
+      put("busy", s.busy ? "Working…" : "");
+      put(
+        "model",
+        s.model
+          ? "llama3.2:3b available"
+          : "Ollama unavailable · guided steps work",
+      );
+      $("modelBox").className = s.model ? "" : "off";
+      put(
+        "tools",
+        s.tools
+          ? s.tools + " tools discovered · in-process"
+          : "Checking MCP session",
+      );
+      put(
+        "exists",
+        s.exists === null
+          ? "Unknown"
+          : s.exists
+            ? "Database created"
+            : "Awaiting creation",
+      );
+      put("count", s.rows === null ? "" : s.rows + " scores");
+      put(
+        "schema",
+        Object.entries(s.tables)
+          .map(([t, c]) => "▦ " + t + "\n  " + c.join("\n  "))
+          .join("\n"),
+      );
+      put("history", s.log.slice(0, 12).join("\n") || "No requests yet");
+      let next = steps.findIndex((_, i) => !s.done.includes(i));
+      buttons.forEach((b, i) => {
+        let done = s.done.includes(i);
+        b.textContent = (done ? "✓ " : "0" + (i + 1) + "  ") + steps[i];
+        b.className = done ? "done" : next === i ? "primary" : "";
+        b.disabled =
+          s.busy ||
+          s.exists === null ||
+          (i === 0
+            ? s.exists
+            : i === 1
+              ? !s.exists || !!Object.keys(s.tables).length
+              : i === 2
+                ? s.rows !== 0
+                : !s.rows);
+      });
+      for (let k of ["new", "check", "ask", "analyse"])
+        $(k).disabled = s.busy || (["ask", "analyse"].includes(k) && !s.model);
+      let r = s.result,
+        rows = r.rows || [],
+        field = r.columns?.[1];
+      $("analyse").hidden = !rows.length;
+      put("raw", JSON.stringify({ ...s.details, response: r }, null, 2));
+      put("out", "");
+      put("chart", "");
+      put(
+        "title",
+        field === "mean_gain"
+          ? "Average gain in points"
+          : field === "gained_10_or_more"
+            ? "Participants gaining at least 10 points"
+            : r.columns
+              ? "Query results"
+              : "Which group improved more?",
+      );
+      put(
+        "note",
+        r.columns
+          ? r.truncated
+            ? "Partial results only"
+            : ""
+          : r.created
+            ? "Empty database created. Build the tables next."
+            : r.committed
+              ? "Changes committed. Check the database snapshot."
+              : r.inserted
+                ? r.inserted +
+                  " scores imported. Inspect individual gains next."
+                : s.exists
+                  ? "Choose a step or ask the agent."
+                  : "Start with Create database. A new run keeps earlier databases intact.",
+      );
+      if (r.columns) {
+        let table = document.createElement("table");
+        for (let [i, row] of [r.columns, ...rows].entries()) {
+          let tr = table.insertRow();
+          for (let v of row) {
+            let cell = document.createElement(i ? "td" : "th");
+            cell.textContent = v ?? "NULL";
+            tr.append(cell);
+          }
+        }
+        $("out").append(table);
+        if (
+          rows.length &&
+          rows.length <= 12 &&
+          r.columns.length === 2 &&
+          rows.every(
+            (x) => x[1] != null && Number.isFinite(+x[1]) && +x[1] >= 0,
+          )
+        ) {
+          let max = Math.max(1, ...rows.map((x) => +x[1]));
+          for (let [name, value] of rows) {
+            let bar = document.createElement("div");
+            bar.className = "bar";
+            bar.innerHTML =
+              '<span></span><div class="track"><div class="fill"></div></div><b></b>';
+            bar.firstChild.textContent = name;
+            bar.lastChild.textContent = value;
+            bar.querySelector(".fill").style.width = (100 * value) / max + "%";
+            $("chart").append(bar);
+          }
+        }
+      }
+      if (s.review) {
+        put("review", JSON.stringify(s.review.details, null, 2));
+        if (!dialog.open) dialog.showModal();
+      } else dialog.close();
+    }
+    async function send(action) {
+      if (pending) {
+        if (action !== "poll") setTimeout(() => send(action), 100);
+        return;
+      }
+      pending = true;
+      clearTimeout(timer);
+      try {
+        let res = await fetch("/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Lab": "__KEY__" },
+          body: JSON.stringify({
+            action,
+            id: s.review?.id,
+            prompt: $("prompt").value,
+          }),
+        });
+        if (!res.ok) throw Error();
+        s = await res.json();
+        draw();
+      } catch {
+        put("error", "Connection lost. Reload the page and check task 21.");
+      } finally {
+        pending = false;
+        if (s.busy) timer = setTimeout(() => send("poll"), 300);
+      }
+    }
+    for (let k of ["check", "new", "deny", "approve", "analyse"])
+      $(k).onclick = () => send(k);
+    dialog.oncancel = (e) => {
+      e.preventDefault();
+      send("deny");
+    };
+    document.querySelector("form").onsubmit = (e) => {
+      e.preventDefault();
+      send("ask");
+    };
+    send("check");
+  </script>
+</html>

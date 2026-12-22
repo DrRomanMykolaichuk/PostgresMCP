@@ -1,0 +1,233 @@
+"""Single operator, loopback only. Run from the project venv."""
+
+import asyncio
+import secrets
+import threading
+import webbrowser
+from dataclasses import replace
+from datetime import timedelta
+
+import httpx
+import uvicorn
+from mcp.shared.memory import create_connected_server_and_client_session
+from starlette.applications import Starlette
+from starlette.responses import HTMLResponse, JSONResponse, Response
+from starlette.routing import Route
+
+from agent import Client
+from examples.research_lab.scenario import SCHEMA
+from pgmcp.chat import Chat
+from pgmcp.config import MODES, ROOT, Config
+from server import build
+
+URL = "http://127.0.0.1:8787"
+MODEL = "llama3.2:3b"
+KEY = secrets.token_urlsafe()
+STEPS = [
+    ("create_database", {}),
+    ("transaction", dict(statements=SCHEMA, commit=True)),
+    ("import_data", dict(filename="scores.csv", table="results")),
+    (
+        "query",
+        dict(
+            statement="SELECT id, group_id, pre_test, post_test, post_test-pre_test AS gain FROM results ORDER BY id"
+        ),
+    ),
+    (
+        "query",
+        dict(
+            statement="SELECT group_id, round(avg(post_test-pre_test),1) AS mean_gain FROM results GROUP BY group_id ORDER BY group_id"
+        ),
+    ),
+    (
+        "query",
+        dict(
+            statement="SELECT group_id, sum(CASE WHEN post_test-pre_test >= 10 THEN 1 ELSE 0 END) AS gained_10_or_more FROM results GROUP BY group_id ORDER BY group_id"
+        ),
+    ),
+]
+state = {}
+
+
+def fresh():
+    state.clear()
+    state.update(
+        db="day5_" + secrets.token_hex(4),
+        busy=False,
+        review=None,
+        log=[],
+        tables={},
+        exists=None,
+        rows=None,
+        model=False,
+        mcp="Idle",
+        pg="Unchecked",
+        agent="Idle",
+        error="",
+        answer="",
+        result={},
+        done=[],
+        details={},
+    )
+
+
+fresh()
+decision = threading.Event()
+accepted = False
+
+
+def approve(details):
+    global accepted
+    accepted = False
+    decision.clear()
+    state["review"] = dict(id=secrets.token_hex(8), details=details)
+    ok = decision.wait(120) and accepted
+    state["review"] = None
+    return ok
+
+
+class Visible(Client):
+    async def call(self, name, args):
+        if args.get("database", state["db"]) != state["db"]:
+            raise ValueError("Wrong target")
+        state.update(mcp=name, details=dict(tool=name, arguments=args))
+        state["log"].insert(0, name + " · running")
+        try:
+            data = await super().call(name, args)
+        except Exception:
+            state["log"][0] = name + " · failed"
+            raise
+        state["log"][0] = name + " · OK"
+        state.update(result=data, mcp="Connected")
+        return data
+
+
+def config():
+    cfg = Config.load()
+    if cfg.backend != "local" or cfg.host != "127.0.0.1":
+        raise ValueError("Use local workshop PostgreSQL")
+    for role in MODES:
+        with cfg.connection("postgres", role) as conn:
+            if conn.execute("SELECT rolsuper FROM pg_roles WHERE rolname=current_user").fetchone()[0]:
+                raise ValueError("Superuser refused")
+    return replace(cfg, databases=[state["db"]])
+
+
+async def snapshot(client, chat):
+    db = state["db"]
+    state.update(pg="Checking", exists=None, tables={}, rows=None)
+    data = await Client.call(client, "list_databases", {})
+    exists = data["databases"][0]["exists"]
+    state.update(exists=exists, pg="Online")
+    chat.observe("list_databases", {}, data)
+    if exists:
+        schema = await Client.call(client, "inspect_schema", dict(database=db))
+        chat.observe("inspect_schema", {}, schema)
+        state["tables"] = chat.schema
+        if "results" in chat.schema:
+            count = await Client.call(
+                client, "query", dict(database=db, statement="SELECT count(*) AS n FROM results")
+            )
+            state["rows"] = count["rows"][0][0]
+
+
+async def run(action, prompt):
+    try:
+        state.update(error="", answer="", agent="Checking", mcp="Starting", pg="Checking")
+        async with httpx.AsyncClient(timeout=150, trust_env=False) as http:
+            try:
+                tags = await http.get("http://127.0.0.1:11434/api/tags", timeout=2)
+                state["model"] = any(x["name"] == MODEL for x in tags.json()["models"])
+            except (httpx.HTTPError, ValueError, KeyError):
+                state["model"] = False
+            cfg = await asyncio.to_thread(config)
+            state["pg"] = "Online"
+            server = build(cfg, "administrator", approve)
+            async with create_connected_server_and_client_session(
+                server, read_timeout_seconds=timedelta(seconds=180)
+            ) as session:
+                try:
+                    client = Visible(session, (await session.list_tools()).tools)
+                    chat = Chat(
+                        client,
+                        http,
+                        MODEL,
+                        state["db"],
+                        "query,inspect_schema,list_databases,transaction,create_database,import_data",
+                    )
+                    state.update(mcp="Connected", tools=len(client.tools))
+                    await snapshot(client, chat)
+                    if action == "check":
+                        return
+                    try:
+                        if action == "ask":
+                            state.update(agent="Choosing tool", result={})
+                            await chat.turn(prompt)
+                        elif action == "analyse":
+                            state.update(agent="Interpreting")
+                            await chat.summarize(
+                                "Compare the groups on the returned metric.", state["result"]
+                            )
+                            if not chat.last_answer:
+                                raise ValueError("No verified comment. Check the rows.")
+                        else:
+                            state.update(agent="Guided · no AI", result={})
+                            name, args = STEPS[action]
+                            await client.call(name, dict(database=state["db"], **args))
+                            if action not in state["done"]:
+                                state["done"].append(action)
+                        state["answer"] = chat.last_answer or ""
+                    finally:
+                        await snapshot(client, chat)
+                except Exception as exc:
+                    state["error"] = str(exc)
+    except Exception as exc:
+        state.update(
+            error=str(exc),
+            mcp="Unavailable",
+            pg="Check failed" if state["pg"] == "Checking" else state["pg"],
+        )
+    finally:
+        if state["mcp"] != "Unavailable":
+            state["mcp"] = "Idle"
+        state.update(busy=False, agent="Idle")
+
+
+async def page(request):
+    if request.headers.get("host") != URL[7:]:
+        return Response(status_code=403)
+    headers = {
+        "Cache-Control": "no-store",
+        "X-Frame-Options": "DENY",
+        "Content-Security-Policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    }
+    if request.method == "GET":
+        return HTMLResponse(
+            (ROOT / "day5.html").read_text(encoding="utf8").replace("__KEY__", KEY), headers=headers
+        )
+    if request.headers.get("origin") != URL or request.headers.get("x-lab") != KEY:
+        return Response(status_code=403)
+    body = await request.json()
+    a = body["action"]
+    global accepted, job
+    if (
+        a in ("approve", "deny")
+        and state["review"]
+        and body.get("id") == state["review"]["id"]
+        and not decision.is_set()
+    ):
+        accepted = a == "approve"
+        decision.set()
+    elif not state["busy"] and a in ["check", "new", "ask", "analyse", *range(len(STEPS))]:
+        if a == "new":
+            fresh()
+            a = "check"
+        state["busy"] = True
+        job = asyncio.create_task(run(a, body.get("prompt", "")[:1500]))
+    return JSONResponse(state, headers=headers)
+
+
+app = Starlette(routes=[Route("/", page, methods=["GET", "POST"])])
+if __name__ == "__main__":
+    threading.Timer(1.2, webbrowser.open, args=[URL]).start()
+    uvicorn.run(app, host="127.0.0.1", port=8787, access_log=False, proxy_headers=False)
