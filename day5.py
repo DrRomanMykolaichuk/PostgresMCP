@@ -1,11 +1,17 @@
 """Single operator, loopback only. Run from the project venv."""
 
 import asyncio
+import os
 import secrets
+import socket
+import subprocess
+import sys
 import threading
 import webbrowser
 from dataclasses import replace
 from datetime import timedelta
+from http.client import HTTPConnection
+from time import sleep
 
 import httpx
 import uvicorn
@@ -17,7 +23,7 @@ from starlette.routing import Route
 from agent import Client
 from examples.research_lab.scenario import SCHEMA
 from pgmcp.chat import Chat
-from pgmcp.config import MODES, ROOT, Config
+from pgmcp.config import HOME, MODES, ROOT, Config
 from server import build
 
 URL = "http://127.0.0.1:8787"
@@ -134,6 +140,23 @@ async def snapshot(client, chat):
 async def run(action, prompt):
     try:
         state.update(error="", answer="", agent="Checking", mcp="Starting", pg="Checking")
+        if action == "check":
+            command = "start" if (HOME / "db.json").exists() else "setup"
+            if command == "start" and Config.load().backend != "local":
+                raise ValueError("Use local workshop PostgreSQL")
+            state["pg"] = "Starting PostgreSQL"
+            result = await asyncio.to_thread(
+                subprocess.run,
+                [sys.executable, "manage.py", command],
+                cwd=ROOT,
+                stderr=subprocess.PIPE,
+                text=True,
+                errors="replace",
+                timeout=120,
+            )
+            if result.returncode:
+                raise ValueError("PostgreSQL startup failed. " + result.stderr[-600:])
+            state["pg"] = "Checking"
         async with httpx.AsyncClient(timeout=150, trust_env=False) as http:
             try:
                 tags = await http.get("http://127.0.0.1:11434/api/tags", timeout=2)
@@ -185,7 +208,7 @@ async def run(action, prompt):
         state.update(
             error=str(exc),
             mcp="Unavailable",
-            pg="Check failed" if state["pg"] == "Checking" else state["pg"],
+            pg="Check failed" if state["pg"] in ("Checking", "Starting PostgreSQL") else state["pg"],
         )
     finally:
         if state["mcp"] != "Unavailable":
@@ -228,6 +251,50 @@ async def page(request):
 
 
 app = Starlette(routes=[Route("/", page, methods=["GET", "POST"])])
+
+
+def open_when_ready(port):
+    for _ in range(100):
+        conn = HTTPConnection("127.0.0.1", port, timeout=1)
+        try:
+            conn.request("GET", "/")
+            response = conn.getresponse()
+            if response.status == 200 and KEY.encode() in response.read():
+                break
+        except OSError:
+            pass
+        finally:
+            conn.close()
+        sleep(0.1)
+    else:
+        print("Web server did not respond. Check the startup messages above.")
+        return
+    print(f"Day 5 ready. Open this link in your browser: {URL}", flush=True)
+    try:
+        if sys.platform == "win32":
+            os.startfile(URL)
+        elif not webbrowser.open(URL):
+            print("Automatic browser launch unavailable. Use the link above.")
+    except OSError as exc:
+        print(f"Browser launch failed ({exc}). Open {URL} manually.")
+
+
+def main():
+    global URL
+    with socket.socket() as sock:
+        try:
+            sock.bind(("127.0.0.1", 8787))
+        except OSError:
+            sock.bind(("127.0.0.1", 0))
+            print("Port 8787 unavailable. Using another local port.")
+        port = sock.getsockname()[1]
+        URL = f"http://127.0.0.1:{port}"
+        server = uvicorn.Server(
+            uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False, proxy_headers=False)
+        )
+        threading.Thread(target=open_when_ready, args=(port,), daemon=True).start()
+        server.run(sockets=[sock])
+
+
 if __name__ == "__main__":
-    threading.Timer(1.2, webbrowser.open, args=[URL]).start()
-    uvicorn.run(app, host="127.0.0.1", port=8787, access_log=False, proxy_headers=False)
+    main()
