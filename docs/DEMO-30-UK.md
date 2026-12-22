@@ -90,7 +90,7 @@ Load scores.csv into the results table.
 ### 7. Показати первинні записи
 
 ```text
-From results, show id, group_id, pre_test and post_test, ordered by id. Briefly describe the returned data.
+From results, show id, group_id, pre_test and post_test, ordered by id. Each row is one participant. Briefly describe the returned data.
 ```
 
 ### 8. Порівняти середні прирости
