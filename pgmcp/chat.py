@@ -13,8 +13,8 @@ from pgmcp.policy import classify
 CAPABILITIES = {
     "list_databases": "list available database names or check their existence",
     "create_database": "create a new DATABASE only",
-    "inspect_schema": "inspect existing tables, columns, constraints, keys and indexes",
-    "query": "read data, compare, count, calculate, summarize or analyse rows using SELECT",
+    "inspect_schema": "show database structure: table names, columns, types, primary and foreign keys, constraints and indexes",
+    "query": "read stored data rows, compare values, count, calculate or summarize data using SELECT",
     "transaction": "create or alter a table, index or view, insert or update rows, preview changes or save them",
     "import_data": "load a CSV or JSON file into an existing table",
     "manage_role": "create a role or grant permissions",
@@ -116,7 +116,8 @@ class Chat:
         menu = "\n".join(f"{k}: {CAPABILITIES[k]}" for k in choices)
         if self.created:
             menu += (
-                "\nMatch the requested operation. For CREATE TABLE, CREATE VIEW, INSERT, UPDATE, or any row changes choose transaction. "
+                "\nMatch the requested operation. For table structure, columns, types or foreign keys choose inspect_schema. "
+                "For CREATE TABLE, CREATE VIEW, INSERT, UPDATE, or any row changes choose transaction. "
                 "For reading a view, a calculation or a comparison choose query. Use explain exclusively for execution plans. "
                 "For a grant or a role choose manage_role. For a named file choose import_data."
             )
