@@ -273,7 +273,19 @@
     <div class="flow">
       <div id="modelBox">
         <label>01 &nbsp; AGENT →</label><b id="agent"></b
-        ><span id="model"></span>
+        ><select
+          aria-label="Agent model"
+          id="model"
+          style="
+            width: 100%;
+            font: inherit;
+            color: inherit;
+            padding: 6px;
+            border: 1px solid #aac4ce;
+            border-radius: 6px;
+          "
+        ></select
+        ><small id="scope" style="display: block"></small>
       </div>
       <div>
         <label>02 &nbsp; MCP SERVER →</label><b id="mcp"></b
@@ -298,7 +310,7 @@
         <div id="chart"></div>
         <div id="out"></div>
         <p id="answer"></p>
-        <button id="analyse">Explain with Ollama</button>
+        <button id="analyse">Explain with agent</button>
         <details>
           <summary>Inspect MCP request & response</summary>
           <pre id="raw"></pre>
@@ -317,7 +329,7 @@
     </div>
     <section style="margin-top: 16px">
       <strong>Ask the agent</strong> &nbsp;
-      <small>Ollama chooses one MCP tool per request</small>
+      <small>The selected model chooses one MCP tool per request</small>
       <form class="row">
         <input
           id="prompt"
@@ -363,13 +375,19 @@
       for (let k of ["agent", "mcp", "pg", "db", "error", "answer"])
         put(k, s[k]);
       put("busy", s.busy ? "Working…" : "");
-      put(
-        "model",
-        s.model
-          ? "llama3.2:3b available"
-          : "Ollama unavailable · guided steps work",
+      const select = $("model");
+      const selected = select.value || sessionStorage.getItem("day5Model");
+      select.replaceChildren(
+        new Option(
+          s.models.length ? "Choose model…" : "No model available",
+          "",
+        ),
       );
-      $("modelBox").className = s.model ? "" : "off";
+      for (const name of s.models) select.add(new Option(name, name));
+      select.value =
+        selected && s.models.includes(selected) ? selected : s.preferred;
+      select.disabled = s.busy || !s.models.length;
+      modelStatus();
       put(
         "tools",
         s.tools
@@ -409,7 +427,8 @@
                 : !s.rows);
       });
       for (let k of ["new", "check", "ask", "analyse"])
-        $(k).disabled = s.busy || (["ask", "analyse"].includes(k) && !s.model);
+        $(k).disabled =
+          s.busy || (["ask", "analyse"].includes(k) && !$("model").value);
       let r = s.result,
         rows = r.rows || [],
         field = r.columns?.[1];
@@ -481,6 +500,32 @@
         if (!dialog.open) dialog.showModal();
       } else dialog.close();
     }
+    function modelStatus() {
+      const name = $("model").value;
+      $("modelBox").className = name ? "" : "off";
+      put(
+        "scope",
+        name.startsWith("Groq · ")
+          ? "Cloud · prompts, schema and results may be sent to Groq"
+          : name
+            ? "Ollama · local endpoint"
+            : "Guided steps work without AI",
+      );
+      for (const id of ["ask", "analyse"]) $(id).disabled = s.busy || !name;
+      $("analyse").textContent = name.startsWith("Groq · ")
+        ? "Explain with Groq"
+        : name
+          ? "Explain with Ollama"
+          : "Explain with agent";
+      $("ask").textContent = name.startsWith("Groq · ")
+        ? "Send to Groq →"
+        : "Send request →";
+    }
+    $("model").onchange = () => {
+      sessionStorage.setItem("day5Model", $("model").value);
+      modelStatus();
+      put("answer", "");
+    };
     async function send(action) {
       if (pending) {
         if (action !== "poll") setTimeout(() => send(action), 100);
@@ -496,6 +541,7 @@
             action,
             id: s.review?.id,
             prompt: $("prompt").value,
+            selection: $("model").value,
           }),
         });
         if (!res.ok) throw Error();

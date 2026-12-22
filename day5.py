@@ -15,19 +15,20 @@ from time import sleep
 
 import httpx
 import uvicorn
+from dotenv import load_dotenv
 from mcp.shared.memory import create_connected_server_and_client_session
 from starlette.applications import Starlette
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from agent import Client
+from agent import Client, provider_config
 from examples.research_lab.scenario import SCHEMA
 from pgmcp.chat import Chat
 from pgmcp.config import HOME, MODES, ROOT, Config
 from server import build
 
 URL = "http://127.0.0.1:8787"
-MODEL = "llama3.2:3b"
+load_dotenv(ROOT / ".env")
 KEY = secrets.token_urlsafe()
 STEPS = [
     ("create_database", {}),
@@ -65,7 +66,8 @@ def fresh():
         tables={},
         exists=None,
         rows=None,
-        model=False,
+        models=[],
+        preferred="",
         mcp="Idle",
         pg="Unchecked",
         agent="Idle",
@@ -137,7 +139,35 @@ async def snapshot(client, chat):
             state["rows"] = count["rows"][0][0]
 
 
-async def run(action, prompt):
+async def discover(http):
+    choices = []
+    try:
+        tags = await http.get("http://127.0.0.1:11434/api/tags", timeout=2)
+        tags.raise_for_status()
+        choices = sorted({"Ollama · " + x["name"] for x in tags.json()["models"] if x["name"]})
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        pass
+    preferred = "Ollama · " + os.getenv("OLLAMA_MODEL", "llama3.2:3b")
+    if preferred not in choices:
+        preferred = choices[0] if choices else ""
+    if os.getenv("GROQ_API_KEY", "").strip():
+        choices.append("Groq · " + provider_config("groq", None)[1])
+    return choices, preferred
+
+
+def resolve(selection, choices):
+    if not selection or selection not in choices:
+        raise ValueError("Model unavailable. Check services and select a model.")
+    provider, model = selection.split(" · ", 1)
+    if provider == "Groq":
+        url, configured, headers = provider_config("groq", None)
+        if model != configured:
+            raise ValueError("Groq configuration changed. Check services.")
+        return model, (url, headers)
+    return model, None
+
+
+async def run(action, prompt, selection=""):
     try:
         state.update(error="", answer="", agent="Checking", mcp="Starting", pg="Checking")
         if action == "check":
@@ -158,11 +188,10 @@ async def run(action, prompt):
                 raise ValueError("PostgreSQL startup failed. " + result.stderr[-600:])
             state["pg"] = "Checking"
         async with httpx.AsyncClient(timeout=150, trust_env=False) as http:
-            try:
-                tags = await http.get("http://127.0.0.1:11434/api/tags", timeout=2)
-                state["model"] = any(x["name"] == MODEL for x in tags.json()["models"])
-            except (httpx.HTTPError, ValueError, KeyError):
-                state["model"] = False
+            state["models"], state["preferred"] = await discover(http)
+            model, groq = "", None
+            if action in ("ask", "analyse"):
+                model, groq = resolve(selection, state["models"])
             cfg = await asyncio.to_thread(config)
             state["pg"] = "Online"
             server = build(cfg, "administrator", approve)
@@ -174,9 +203,10 @@ async def run(action, prompt):
                     chat = Chat(
                         client,
                         http,
-                        MODEL,
+                        model,
                         state["db"],
                         "query,inspect_schema,list_databases,transaction,create_database,import_data",
+                        groq=groq,
                     )
                     state.update(mcp="Connected", tools=len(client.tools))
                     await snapshot(client, chat)
@@ -246,7 +276,7 @@ async def page(request):
             fresh()
             a = "check"
         state["busy"] = True
-        job = asyncio.create_task(run(a, body.get("prompt", "")[:1500]))
+        job = asyncio.create_task(run(a, body.get("prompt", "")[:1500], body.get("selection", "")))
     return JSONResponse(state, headers=headers)
 
 
