@@ -364,6 +364,82 @@
       display: block;
       color: #006f66;
     }
+
+    #tabs {
+      display: flex;
+      gap: 3px;
+      flex-wrap: wrap;
+      background: #edf3f7;
+      border-radius: 10px;
+      padding: 4px;
+      margin: 12px 0;
+    }
+    #tabs button {
+      flex: auto;
+      background: transparent;
+      border: 0;
+      font-size: 14px;
+      color: #425d74;
+      padding: 9px 6px;
+    }
+    #tabs button[aria-selected="true"] {
+      background: #124961;
+      color: white;
+    }
+    #viewOptions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    #viewOptions select {
+      font: inherit;
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px solid #bfd3db;
+    }
+    #chart.vertical {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+      overflow-x: auto;
+      border-bottom: 1px solid #cbdbe0;
+      padding: 6px;
+    }
+    .vertical .column {
+      display: grid;
+      flex: 1;
+      min-width: 55px;
+      text-align: center;
+      gap: 6px;
+    }
+    .vertical .column span {
+      display: block;
+      height: 24px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .vertical .column i {
+      display: block;
+      width: 70%;
+      max-width: 85px;
+      margin: auto;
+      background: #008878;
+      border-radius: 6px 6px 0 0;
+    }
+    .vertical .column:nth-child(even) i {
+      background: #4964c4;
+    }
+    #sqlText,
+    #raw {
+      max-height: 440px;
+      line-height: 1.55;
+    }
+    #answer {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
   </style>
   <header>
     <strong>PostgresMCP</strong><small>DAY 05 / LIVE LAB</small
@@ -571,15 +647,49 @@
       <section>
         <small id="source">SYNTHETIC TEST SCORES</small>
         <h2 id="title">Which group improved more?</h2>
-        <p id="note"></p>
-        <div id="chart"></div>
-        <div id="out"></div>
-        <p id="answer"></p>
-        <button id="analyse">Explain with agent</button>
-        <details>
-          <summary>Inspect MCP request & response</summary>
+        <div id="tabs" role="tablist" aria-label="Result views">
+          <button role="tab" aria-selected="true" aria-controls="visual">
+            Visualization
+          </button>
+          <button role="tab" aria-selected="false" aria-controls="analysis">
+            AI Analysis
+          </button>
+          <button role="tab" aria-selected="false" aria-controls="protocol">
+            MCP Protocol
+          </button>
+          <button role="tab" aria-selected="false" aria-controls="sql">
+            SQL
+          </button>
+        </div>
+        <div id="visual" role="tabpanel">
+          <p id="note"></p>
+          <div id="viewOptions">
+            <select id="view" aria-label="Chart type">
+              <option value="table">Table</option>
+              <option value="bars">Horizontal bars</option>
+              <option value="columns">Vertical columns</option></select
+            ><small id="chosen"></small>
+          </div>
+          <div id="chart"></div>
+          <div id="out"></div>
+        </div>
+        <div id="analysis" role="tabpanel" hidden>
+          <small id="analyst"></small>
+          <p id="answer"></p>
+          <p id="aiNote"></p>
+          <button id="analyse">Explain with agent</button>
+        </div>
+        <div id="protocol" role="tabpanel" hidden>
+          <small>tools/call · request parameters and MCP result</small>
           <pre id="raw"></pre>
-        </details>
+        </div>
+        <div id="sql" role="tabpanel" hidden>
+          <small
+            >Application SQL · current tool only · bound parameters
+            omitted</small
+          >
+          <pre id="sqlText"></pre>
+        </div>
       </section>
       <aside>
         <section>
@@ -843,6 +953,85 @@
         $("pass").value = "";
       });
     let lastDB = null;
+    const tabs = Array.from($("tabs").children);
+    function activate(tab) {
+      for (const btn of tabs) {
+        const active = tab === btn;
+        btn.setAttribute("aria-selected", String(active));
+        btn.tabIndex = active ? 0 : -1;
+        $(btn.getAttribute("aria-controls")).hidden = !active;
+      }
+    }
+    tabs.forEach((tab, i) => {
+      tab.onclick = () => activate(tab);
+      tab.onkeydown = (e) => {
+        if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+          e.preventDefault();
+          const next = tabs[(i + (e.key === "ArrowLeft" ? 3 : 1)) % 4];
+          activate(next);
+          next.focus();
+        }
+      };
+    });
+    activate(tabs[0]);
+    let manual = "";
+    $("view").onchange = () => {
+      manual = $("view").value;
+      renderChart();
+    };
+    function renderChart() {
+      const data = s.chartData || {},
+        rows = data.rows || [];
+      const choice = manual || s.view || "table";
+      $("viewOptions").hidden = !rows.length;
+      $("view").value = choice;
+      for (const opt of $("view").options)
+        opt.disabled = opt.value !== "table" && !s.canPlot;
+      put(
+        "chosen",
+        manual ? "Manual" : s.source === "AI" ? "AI · " + s.analyst : s.source,
+      );
+      const chart = $("chart");
+      chart.replaceChildren();
+      chart.className = "";
+      if (!s.canPlot || choice === "table" || !rows.length) return;
+      put(
+        "chosen",
+        $("chosen").textContent +
+          " · " +
+          data.columns[1] +
+          " by " +
+          data.columns[0],
+      );
+      const max = Math.max(...rows.map((r) => +r[1])) || 1;
+      if (choice === "columns") chart.className = "vertical";
+      for (const [name, value] of rows) {
+        const bar = document.createElement("div");
+        bar.title =
+          data.columns[0] +
+          " · " +
+          name +
+          " / " +
+          data.columns[1] +
+          " · " +
+          value;
+        if (choice === "columns") {
+          bar.className = "column";
+          bar.innerHTML = "<b></b><i></i><span></span>";
+          bar.firstChild.textContent = value;
+          bar.lastChild.textContent = name;
+          bar.querySelector("i").style.height = 135 * (value / max) + "px";
+        } else {
+          bar.className = "bar";
+          bar.innerHTML =
+            '<span></span><div class="track"><div class="fill"></div></div><b></b>';
+          bar.firstChild.textContent = name;
+          bar.lastChild.textContent = value;
+          bar.querySelector(".fill").style.width = 100 * (value / max) + "%";
+        }
+        chart.append(bar);
+      }
+    }
     function draw() {
       for (let k of ["agent", "mcp", "pg", "db", "error", "answer"])
         put(k, s[k]);
@@ -948,10 +1137,50 @@
           ]),
         };
       else if (r.columns?.rows) r = r.columns;
+      else if (s.chartData?.rows && !r.rows) r = { ...r, ...s.chartData };
       let rows = r.rows || [],
         field = r.columns?.[1];
-      $("analyse").hidden = !s.result.rows?.length;
-      put("raw", JSON.stringify({ ...s.details, response: s.result }, null, 2));
+      const hasRows = !!s.chartData?.rows?.length;
+      $("analyse").hidden = !hasRows;
+      put("analyst", s.analyst || "Selected model");
+      put(
+        "aiNote",
+        !hasRows
+          ? s.details.method
+            ? "No rows to analyse."
+            : "Run a tool first."
+          : !$("model").value
+            ? "Select a model in Agent."
+            : s.answer
+              ? "Check the explanation against the returned values."
+              : "Explain the current result and choose a compatible chart. Groq sends data to the cloud.",
+      );
+      put(
+        "sqlText",
+        s.sql?.length
+          ? s.sql
+              .map(
+                (q, i) =>
+                  "-- " +
+                  (i + 1) +
+                  " · " +
+                  q.database +
+                  " · " +
+                  q.status +
+                  (q.batch ? " · batch" : "") +
+                  "\n" +
+                  q.statement,
+              )
+              .join("\n\n") +
+              (s.result.committed === false ? "\n\n-- Rolled back" : "")
+          : "No SQL recorded for this action.",
+      );
+      put(
+        "raw",
+        s.details.method
+          ? JSON.stringify({ request: s.details, result: s.protocol }, null, 2)
+          : "No MCP tool call recorded yet.",
+      );
       put("out", "");
       put("chart", "");
       put(
@@ -961,10 +1190,15 @@
           : field === "gained_10_or_more"
             ? "Participants gaining at least 10 points"
             : r.columns
-              ? "Query results"
-              : s.guided
-                ? "Which group improved more?"
-                : "Ask the agent about this database",
+              ? s.result.databases
+                ? "PostgreSQL databases"
+                : s.result.columns?.rows
+                  ? "Schema columns"
+                  : "Query results"
+              : s.details.params?.name ||
+                (s.guided
+                  ? "Which group improved more?"
+                  : "Ask the agent about this database"),
       );
       put(
         "note",
@@ -996,27 +1230,8 @@
           }
         }
         $("out").append(table);
-        if (
-          rows.length &&
-          rows.length <= 12 &&
-          r.columns.length === 2 &&
-          rows.every(
-            (x) => x[1] != null && Number.isFinite(+x[1]) && +x[1] >= 0,
-          )
-        ) {
-          let max = Math.max(1, ...rows.map((x) => +x[1]));
-          for (let [name, value] of rows) {
-            let bar = document.createElement("div");
-            bar.className = "bar";
-            bar.innerHTML =
-              '<span></span><div class="track"><div class="fill"></div></div><b></b>';
-            bar.firstChild.textContent = name;
-            bar.lastChild.textContent = value;
-            bar.querySelector(".fill").style.width = (100 * value) / max + "%";
-            $("chart").append(bar);
-          }
-        }
       }
+      renderChart();
       if (s.review) {
         put("review", JSON.stringify(s.review.details, null, 2));
         if (!dialog.open) dialog.showModal();
@@ -1239,7 +1454,7 @@
       $("freePrompt").value = "";
       sessionStorage.setItem("day5Model", $("model").value);
       modelStatus();
-      put("answer", "");
+      put("answer", s.answer || "");
     };
     $("databases").onchange = () => {
       if ($("databases").value) send("switch", $("databases").value);
@@ -1256,6 +1471,13 @@
       if (pending) {
         if (action !== "poll") setTimeout(() => send(action, target), 100);
         return;
+      }
+      if (
+        ["ask", "analyse", "switch", "new"].includes(action) ||
+        typeof action === "number"
+      ) {
+        manual = "";
+        if (action !== "analyse") activate(tabs[0]);
       }
       pending = true;
       clearTimeout(timer);

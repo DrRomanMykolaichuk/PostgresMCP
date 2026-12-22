@@ -8,7 +8,7 @@ import subprocess
 import sys
 import threading
 import webbrowser
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from http.client import HTTPConnection
 from time import sleep
@@ -26,6 +26,7 @@ from agent import Client, provider_config
 from examples.research_lab.scenario import SCHEMA
 from pgmcp.chat import Chat, model_completion
 from pgmcp.config import HOME, MODES, ROOT, SYSTEM_DBS, Config
+from pgmcp.presentation import attach_trace, recommend, series, views
 from pgmcp.profiles import Profile, profiles, store_profile
 from server import build
 
@@ -86,6 +87,12 @@ def fresh():
         result={},
         done=[],
         details={},
+        sql=[],
+        protocol=None,
+        chartData={},
+        view="table",
+        source="",
+        analyst="",
     )
 
 
@@ -108,21 +115,43 @@ class Visible(Client):
     async def call(self, name, args):
         if args.get("database", state["db"]) != state["db"]:
             raise ValueError("Wrong target")
-        state.update(mcp=name, details=dict(tool=name, arguments=args))
+        self.trace.clear()
+        self.last_reply = None
+        state.update(mcp=name, details=dict(method="tools/call", params=dict(name=name, arguments=args)))
         state["log"].insert(0, name + " · running")
         try:
             data = await super().call(name, args)
         except Exception:
             state["log"][0] = name + " · failed"
             raise
+        finally:
+            state.update(
+                sql=list(self.trace),
+                protocol=self.last_reply.model_dump(mode="json", by_alias=True, exclude_none=True)
+                if self.last_reply is not None
+                else None,
+            )
         state["log"][0] = name + " · OK"
-        state.update(result=data, mcp="Connected")
+        chart = series(data, state["db"])
+        state.update(
+            result=data,
+            mcp="Connected",
+            chartData=chart,
+            canPlot="bars" in views(chart),
+            view="bars" if "bars" in views(chart) else "table",
+            source="Automatic",
+        )
         return data
 
 
 @dataclass(frozen=True)
 class WebConfig(Config):
     """Catalog visibility is separate from the single operator-selected target."""
+
+    trace: list = field(default_factory=list, compare=False, repr=False)
+
+    def connection(self, *args, **kwargs):
+        return attach_trace(super().connection(*args, **kwargs), self.trace)
 
     maintenance: str = "postgres"
     access: str = "administrator"
@@ -185,7 +214,7 @@ def probe(profile, password, writes):
 
 def config(target=None):
     if external is not None:
-        scoped = replace(external, databases=[target if target is not None else state["db"]])
+        scoped = replace(external, trace=[], databases=[target if target is not None else state["db"]])
         return scoped, scoped.database_inventory()
     if state["mode"] == "offline":
         raise ValueError("Connect a profile first.")
@@ -277,7 +306,19 @@ def resolve(selection, choices):
 
 async def run(action, prompt, selection="", target=None):
     try:
-        state.update(error="", answer="", agent="Idle", mcp="Starting", pg="Checking")
+        if action == "ask" or type(action) is int:
+            state.update(
+                result={},
+                details={},
+                sql=[],
+                protocol=None,
+                chartData={},
+                answer="",
+                analyst="",
+                source="",
+                view="table",
+            )
+        state.update(error="", agent="Idle", mcp="Starting", pg="Checking")
         if action == "check" and state["mode"] == "workshop":
             command = "start" if (HOME / "db.json").exists() else "setup"
             if command == "start" and Config.load().backend != "local":
@@ -323,6 +364,7 @@ async def run(action, prompt, selection="", target=None):
             ) as session:
                 try:
                     client = Visible(session, (await session.list_tools()).tools)
+                    client.trace = cfg.trace
                     chat = Chat(
                         client,
                         http,
@@ -349,22 +391,49 @@ async def run(action, prompt, selection="", target=None):
                         return
                     try:
                         if action == "ask":
-                            state.update(agent="Choosing tool", result={})
+                            state.update(agent="Choosing tool")
                             await chat.turn(prompt)
-                        elif action == "analyse":
-                            state.update(agent="Interpreting")
-                            await chat.summarize(
-                                "Compare the groups on the returned metric.", state["result"]
-                            )
-                            if not chat.last_answer:
-                                raise ValueError("No verified comment. Check the rows.")
+                        if action in ("analyse", "ask"):
+                            data = state["chartData"]
+                            if data.get("rows"):
+                                state.update(agent="Interpreting", analyst=selection, answer="")
+                                state["view"], state["source"] = await recommend(chat, data)
+                                if (
+                                    action == "analyse"
+                                    or state["details"].get("params", {}).get("name") != "query"
+                                    or (len(data["rows"]) == 1 and len(data["columns"]) == 1)
+                                ):
+                                    sample = data
+                                    if len(data["rows"]) == 1 and len(data["columns"]) == 1:
+                                        sample = dict(
+                                            columns=["Metric", "Value"],
+                                            rows=[[data["columns"][0], data["rows"][0][0]]],
+                                        )
+                                    try:
+                                        await chat.summarize(
+                                            prompt
+                                            if action == "ask"
+                                            else "Explain the observed values briefly without inferring causes.",
+                                            sample,
+                                        )
+                                    except (
+                                        ValueError,
+                                        KeyError,
+                                        TypeError,
+                                        IndexError,
+                                        httpx.HTTPError,
+                                    ):
+                                        chat.last_answer = None
+                                state["answer"] = (
+                                    chat.last_answer
+                                    or "No verified explanation returned. Check the values in Visualization."
+                                )
                         else:
-                            state.update(agent="Guided · no AI", result={})
+                            state.update(agent="Guided · no AI")
                             name, args = STEPS[action]
                             await client.call(name, dict(database=state["db"], **args))
                             if action not in state["done"]:
                                 state["done"].append(action)
-                        state["answer"] = chat.last_answer or ""
                     finally:
                         await snapshot(client, chat)
                 except Exception as exc:

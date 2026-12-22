@@ -48,6 +48,7 @@ class Client:
         print("MCP tools/call", name, flush=True)
         display(args)
         reply = await self.session.call_tool(name, args)
+        self.last_reply = reply
         if reply.isError:
             message = " ".join(getattr(i, "text", "") for i in reply.content)
             raise ValueError(message or "MCP call failed")
