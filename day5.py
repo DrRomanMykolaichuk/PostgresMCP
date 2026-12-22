@@ -8,12 +8,13 @@ import subprocess
 import sys
 import threading
 import webbrowser
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from http.client import HTTPConnection
 from time import sleep
 
 import httpx
+import psycopg
 import uvicorn
 from dotenv import load_dotenv
 from mcp.shared.memory import create_connected_server_and_client_session
@@ -25,6 +26,7 @@ from agent import Client, provider_config
 from examples.research_lab.scenario import SCHEMA
 from pgmcp.chat import Chat, model_completion
 from pgmcp.config import HOME, MODES, ROOT, SYSTEM_DBS, Config
+from pgmcp.profiles import Profile, profiles, store_profile
 from server import build
 
 URL = "http://127.0.0.1:8787"
@@ -54,6 +56,8 @@ STEPS = [
     ),
 ]
 state = {}
+external = None
+workshop_db = None
 
 
 def fresh():
@@ -61,6 +65,10 @@ def fresh():
     state.update(
         db="day5_" + secrets.token_hex(4),
         busy=False,
+        session=secrets.token_hex(12),
+        profile="Workshop",
+        mode="workshop",
+        access="administrator",
         catalog=[],
         guided=True,
         serverAddress="",
@@ -116,8 +124,11 @@ class Visible(Client):
 class WebConfig(Config):
     """Catalog visibility is separate from the single operator-selected target."""
 
+    maintenance: str = "postgres"
+    access: str = "administrator"
+
     def database_inventory(self):
-        with self.connection("postgres") as conn:
+        with self.connection(self.maintenance) as conn:
             rows = conn.execute("""
                 SELECT datname, datistemplate, datallowconn,
                        has_database_privilege(current_user, oid, 'CONNECT')
@@ -147,7 +158,37 @@ class WebConfig(Config):
         return database
 
 
+def probe(profile, password, writes):
+    if not isinstance(password, str) or not password or "\x00" in password:
+        raise ValueError("Enter the PostgreSQL password.")
+    access = "developer" if writes else "reader"
+    cfg = WebConfig(
+        host=profile.host,
+        port=profile.port,
+        databases=[],
+        accounts={mode: [profile.user, password] for mode in MODES[: MODES.index(access) + 1]},
+        backend="external",
+        sslmode=profile.sslmode,
+        maintenance=profile.maintenance,
+        access=access,
+    )
+    with cfg.connection(cfg.maintenance) as conn:
+        if conn.execute("SELECT rolsuper FROM pg_roles WHERE rolname=current_user").fetchone()[0]:
+            raise ValueError("Use a dedicated non-superuser role.")
+        encrypted = conn.execute(
+            "SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()"
+        ).fetchone()[0]
+        if profile.mode == "remote" and not encrypted:
+            raise ValueError("TLS is required for a remote server.")
+    return cfg, cfg.database_inventory(), encrypted
+
+
 def config(target=None):
+    if external is not None:
+        scoped = replace(external, databases=[target if target is not None else state["db"]])
+        return scoped, scoped.database_inventory()
+    if state["mode"] == "offline":
+        raise ValueError("Connect a profile first.")
     cfg = Config.load()
     if cfg.backend != "local" or cfg.host != "127.0.0.1":
         raise ValueError("Use local workshop PostgreSQL")
@@ -165,7 +206,9 @@ def select_target(catalog, target):
     item = next((x for x in catalog if x["name"] == target), None)
     if not item or not item["selectable"]:
         raise ValueError("Database unavailable. Refresh the list and select an accessible database.")
+    identity = {k: state[k] for k in ("mode", "profile", "access")}
     fresh()
+    state.update(identity)
     state.update(db=target, guided=False, busy=True, catalog=catalog)
 
 
@@ -235,7 +278,7 @@ def resolve(selection, choices):
 async def run(action, prompt, selection="", target=None):
     try:
         state.update(error="", answer="", agent="Idle", mcp="Starting", pg="Checking")
-        if action == "check":
+        if action == "check" and state["mode"] == "workshop":
             command = "start" if (HOME / "db.json").exists() else "setup"
             if command == "start" and Config.load().backend != "local":
                 raise ValueError("Use local workshop PostgreSQL")
@@ -264,6 +307,9 @@ async def run(action, prompt, selection="", target=None):
             if action == "switch":
                 select_target(catalog, target)
             state.update(catalog=catalog, serverAddress=f"{cfg.host}:{cfg.port}")
+            if external is not None and not state["db"]:
+                state.update(pg="Online", mcp="Choose database")
+                return
             current = next((x for x in catalog if x["name"] == state["db"]), None)
             if (current and not current["selectable"]) or (not current and not state["guided"]):
                 state.update(exists=None, tables={}, result={}, details={}, rows=None)
@@ -271,7 +317,7 @@ async def run(action, prompt, selection="", target=None):
             if not state["guided"] and type(action) is int:
                 raise ValueError("Start a new run for guided steps.")
             state["pg"] = "Online"
-            server = build(cfg, "administrator", approve)
+            server = build(cfg, cfg.access, approve)
             async with create_connected_server_and_client_session(
                 server, read_timeout_seconds=timedelta(seconds=180)
             ) as session:
@@ -325,7 +371,9 @@ async def run(action, prompt, selection="", target=None):
                     state["error"] = str(exc)
     except Exception as exc:
         state.update(
-            error=str(exc),
+            error="PostgreSQL connection failed. Check the profile and database permissions."
+            if isinstance(exc, psycopg.Error)
+            else str(exc),
             mcp="Unavailable",
             pg="Check failed" if state["pg"] in ("Checking", "Starting PostgreSQL") else state["pg"],
         )
@@ -371,6 +419,60 @@ async def free_reply(http, selection, messages):
     return dict(answer=answer, truncated=result.get("done_reason") == "length")
 
 
+async def connection_action(a, body):
+    global external, workshop_db
+    if a == "profiles":
+        return {"profiles": profiles()}
+    if state["busy"] or body.get("session") != state["session"]:
+        raise ValueError("Session changed or busy. Refresh and retry.")
+    if a in ("disconnect", "workshop"):
+        if state["mode"] == "workshop":
+            workshop_db = (state["db"], state["guided"])
+        external = None
+        fresh()
+        if a == "disconnect":
+            state.update(
+                mode="offline",
+                profile="Disconnected",
+                db="",
+                guided=False,
+                pg="Disconnected",
+                access="none",
+            )
+        elif workshop_db:
+            state.update(db=workshop_db[0], guided=workshop_db[1])
+        return {"state": state}
+    profile = Profile.parse(body.get("profile"))
+    if a in ("saveProfile", "deleteProfile"):
+        return {"profiles": store_profile(profile, a == "deleteProfile")}
+    state["busy"] = True
+    try:
+        cfg, catalog, tls = await asyncio.to_thread(
+            probe, profile, body.get("password"), body.get("writes") is True
+        )
+        message = f"Connected · {len(catalog)} databases · " + ("TLS" if tls else "No TLS")
+        if a == "testProfile":
+            return {"message": message}
+        if state["mode"] == "workshop":
+            workshop_db = (state["db"], state["guided"])
+        external = cfg
+        fresh()
+        state.update(
+            mode=profile.mode,
+            profile=profile.name,
+            access=cfg.access,
+            db="",
+            guided=False,
+            pg="Online",
+            catalog=catalog,
+            serverAddress=f"{cfg.host}:{cfg.port}",
+            mcp="Choose database",
+        )
+        return {"state": state, "message": message}
+    finally:
+        state["busy"] = False
+
+
 async def page(request):
     if request.headers.get("host") != URL[7:]:
         return Response(status_code=403)
@@ -387,6 +489,26 @@ async def page(request):
         return Response(status_code=403)
     body = await request.json()
     a = body["action"]
+    if a in (
+        "profiles",
+        "testProfile",
+        "connectProfile",
+        "saveProfile",
+        "deleteProfile",
+        "disconnect",
+        "workshop",
+    ):
+        try:
+            payload = await connection_action(a, body)
+        except ValueError as exc:
+            payload = {"error": str(exc)}
+        except psycopg.Error:
+            payload = {
+                "error": "Connection failed. Check host, port, credentials, maintenance database and TLS trust."
+            }
+        except OSError:
+            payload = {"error": "Cannot read or write the local profile file."}
+        return JSONResponse(payload, headers=headers)
     if a == "chat":
         try:
             async with httpx.AsyncClient(timeout=180, trust_env=False) as http:
@@ -422,10 +544,16 @@ async def page(request):
         "analyse",
         *range(len(STEPS)),
     ]:
-        if a not in ("check", "refresh") and body.get("active") != state["db"]:
+        if a not in ("check", "refresh") and (
+            body.get("active") != state["db"] or body.get("session") != state["session"]
+        ):
             return JSONResponse(
                 {**state, "error": "Active database changed. Review it and retry."}, headers=headers
             )
+        if state["mode"] == "offline" or (
+            state["mode"] != "workshop" and (a == "new" or type(a) is int)
+        ):
+            return JSONResponse(state, headers=headers)
         if a == "new":
             fresh()
             a = "check"
